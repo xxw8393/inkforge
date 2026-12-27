@@ -1,0 +1,15 @@
+{
+  "revision": 2,
+  "layers": ["default"],
+  "parameters": {
+  },
+  "objects": [
+    {"id": 1, "kind": "semantic_instance", "layer": "default", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "用户语言意图：兔子"},
+    {"id": 2, "kind": "semantic_instance", "layer": "default", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "用户语言意图：大山"},
+    {"id": 3, "kind": "semantic_instance", "layer": "default", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "用户语言意图：树林"}
+  ],
+  "audit": [
+    {"revision": 1, "request_id": "local-0-兔子", "action": "1 commands", "actor": "interactive", "ok": true},
+    {"revision": 2, "request_id": "local-1-大山-树林", "action": "2 commands", "actor": "interactive", "ok": true}
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "revision": 1,
+  "layers": ["default", "背景", "板书", "标注"],
+  "hidden_layers": ["default"],
+  "viewport": [0.000, 0.000, 900.000, 600.000],
+  "regions": [],
+  "parameters": {
+    "thickness": {"value": 6.000, "min": 0.100, "max": 500.000, "unit": "mm"}
+  },
+  "objects": [
+    {"id": 1, "kind": "rect", "layer": "背景", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 2, "kind": "cubic_path", "layer": "背景", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 3, "kind": "cubic_path", "layer": "背景", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 4, "kind": "line", "layer": "背景", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 5, "kind": "cubic_path", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 6, "kind": "cubic_path", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 7, "kind": "cubic_path", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 8, "kind": "cubic_path", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 9, "kind": "line", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 10, "kind": "line", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 11, "kind": "cubic_path", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 12, "kind": "line", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 13, "kind": "polyline", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 14, "kind": "line", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 15, "kind": "ellipse", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 16, "kind": "cubic_path", "layer": "板书", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 17, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 18, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 19, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 20, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 21, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 22, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 23, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 24, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 25, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 26, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 27, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 28, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""},
+    {"id": 29, "kind": "text", "layer": "标注", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": ""}
+  ],
+  "audit": [
+    {"revision": 1, "request_id": "lesson-v2", "action": "35 commands", "actor": "mcp-agent", "ok": true}
+  ]
+}

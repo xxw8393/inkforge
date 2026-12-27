@@ -1,0 +1,86 @@
+solid inkforge
+  facet normal 0.000000 0.000000 -1.000000
+    outer loop
+      vertex 140.761000 20.982000 0.000000
+      vertex 220.279000 97.981000 0.000000
+      vertex 220.279000 20.982000 0.000000
+    endloop
+  endfacet
+  facet normal 0.000000 0.000000 1.000000
+    outer loop
+      vertex 140.761000 20.982000 10.400000
+      vertex 220.279000 20.982000 10.400000
+      vertex 220.279000 97.981000 10.400000
+    endloop
+  endfacet
+  facet normal 0.000000 0.000000 -1.000000
+    outer loop
+      vertex 140.761000 20.982000 0.000000
+      vertex 140.761000 97.981000 0.000000
+      vertex 220.279000 97.981000 0.000000
+    endloop
+  endfacet
+  facet normal 0.000000 0.000000 1.000000
+    outer loop
+      vertex 140.761000 20.982000 10.400000
+      vertex 220.279000 97.981000 10.400000
+      vertex 140.761000 97.981000 10.400000
+    endloop
+  endfacet
+  facet normal 0.000000 -1.000000 0.000000
+    outer loop
+      vertex 140.761000 20.982000 0.000000
+      vertex 220.279000 20.982000 0.000000
+      vertex 220.279000 20.982000 10.400000
+    endloop
+  endfacet
+  facet normal 0.000000 -1.000000 0.000000
+    outer loop
+      vertex 140.761000 20.982000 0.000000
+      vertex 220.279000 20.982000 10.400000
+      vertex 140.761000 20.982000 10.400000
+    endloop
+  endfacet
+  facet normal 1.000000 0.000000 0.000000
+    outer loop
+      vertex 220.279000 20.982000 0.000000
+      vertex 220.279000 97.981000 0.000000
+      vertex 220.279000 97.981000 10.400000
+    endloop
+  endfacet
+  facet normal 1.000000 0.000000 0.000000
+    outer loop
+      vertex 220.279000 20.982000 0.000000
+      vertex 220.279000 97.981000 10.400000
+      vertex 220.279000 20.982000 10.400000
+    endloop
+  endfacet
+  facet normal 0.000000 1.000000 0.000000
+    outer loop
+      vertex 220.279000 97.981000 0.000000
+      vertex 140.761000 97.981000 0.000000
+      vertex 140.761000 97.981000 10.400000
+    endloop
+  endfacet
+  facet normal 0.000000 1.000000 -0.000000
+    outer loop
+      vertex 220.279000 97.981000 0.000000
+      vertex 140.761000 97.981000 10.400000
+      vertex 220.279000 97.981000 10.400000
+    endloop
+  endfacet
+  facet normal -1.000000 0.000000 0.000000
+    outer loop
+      vertex 140.761000 97.981000 0.000000
+      vertex 140.761000 20.982000 0.000000
+      vertex 140.761000 20.982000 10.400000
+    endloop
+  endfacet
+  facet normal -1.000000 0.000000 0.000000
+    outer loop
+      vertex 140.761000 97.981000 0.000000
+      vertex 140.761000 20.982000 10.400000
+      vertex 140.761000 97.981000 10.400000
+    endloop
+  endfacet
+endsolid inkforge

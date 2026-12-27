@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="250.274" height="127.698" viewBox="-9.995 -9.717 250.274 127.698">
+  <!-- revision 1 | objects 2 | layers 1 -->
+  <g inkscape:groupmode="layer" id="layer-default" data-layer="default">
+    <line x1="10.005" y1="10.283" x2="99.995" y2="10.283" fill="none" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round" data-id="1" data-origin="Geometric" data-confidence="1.00" data-explanation="直线拟合 rms=0.429，正交吸附=true"/>
+    <polygon points="140.761,20.982 220.279,20.982 220.279,97.981 140.761,97.981" fill="none" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round" data-id="2" data-origin="Geometric" data-confidence="1.00" data-explanation="闭合四边、直角容差 12° 内，按首边平方化重建角点"/>
+  </g>
+</svg>

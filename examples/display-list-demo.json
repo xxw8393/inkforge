@@ -1,0 +1,1002 @@
+{
+ "version": "0.4",
+ "source": "canvas-2d",
+ "items": [
+  {
+   "layer": "bg",
+   "b": [
+    0,
+    0,
+    900,
+    560
+   ],
+   "paint": {
+    "stroke": "#334155",
+    "width": 0,
+    "composite": "source-over",
+    "shadow": 0,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      0,
+      0
+     ],
+     "to": [
+      0,
+      560
+     ],
+     "stops": [
+      [
+       0,
+       "#dbeafe"
+      ],
+      [
+       0.55,
+       "#fef3c7"
+      ],
+      [
+       1,
+       "#fde8c8"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "rect",
+    "b": [
+     -1000,
+     -1000,
+     3000,
+     3000
+    ]
+   },
+   "id": 1,
+   "role": "Background",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "layer": "bg",
+   "b": [
+    0,
+    400,
+    900,
+    560
+   ],
+   "paint": {
+    "stroke": "#334155",
+    "width": 0,
+    "composite": "multiply",
+    "shadow": 0,
+    "fill": null,
+    "gradient": {
+     "type": "radial",
+     "c": [
+      450,
+      480
+     ],
+     "r": 520,
+     "stops": [
+      [
+       0,
+       "#a3a37a"
+      ],
+      [
+       1,
+       "#6b7f4a"
+      ]
+     ]
+    },
+    "pattern": "dots"
+   },
+   "shape": {
+    "type": "rect",
+    "b": [
+     -1000,
+     400,
+     3000,
+     3000
+    ]
+   },
+   "id": 2,
+   "role": "Background",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "layer": "bg",
+   "b": [
+    0,
+    140,
+    900,
+    420
+   ],
+   "paint": {
+    "stroke": "#334155",
+    "width": 1,
+    "composite": "multiply",
+    "shadow": 10,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      0,
+      140
+     ],
+     "to": [
+      0,
+      420
+     ],
+     "stops": [
+      [
+       0,
+       "#7ba7c9"
+      ],
+      [
+       1,
+       "#3f6f96"
+      ]
+     ]
+    },
+    "pattern": "hatch"
+   },
+   "shape": {
+    "type": "poly",
+    "pts": [
+     [
+      -1000,
+      400
+     ],
+     [
+      -400,
+      330
+     ],
+     [
+      160,
+      210
+     ],
+     [
+      300,
+      340
+     ],
+     [
+      470,
+      170
+     ],
+     [
+      650,
+      330
+     ],
+     [
+      900,
+      230
+     ],
+     [
+      1200,
+      300
+     ],
+     [
+      2000,
+      400
+     ]
+    ]
+   },
+   "id": 3,
+   "role": "Background",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    240,
+    240,
+    560,
+    420
+   ],
+   "paint": {
+    "stroke": "#4a3626",
+    "width": 2,
+    "composite": "source-over",
+    "shadow": 14,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      250,
+      250
+     ],
+     "to": [
+      540,
+      420
+     ],
+     "stops": [
+      [
+       0,
+       "#b98d63"
+      ],
+      [
+       0.55,
+       "#8a6a4a"
+      ],
+      [
+       1,
+       "#5f4632"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:250,300 300,255 430,250 510,275 540,320 520,390 430,410 310,405 255,370",
+    "closed": true
+   },
+   "id": 4,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    490,
+    150,
+    620,
+    330
+   ],
+   "paint": {
+    "stroke": "#4a3626",
+    "width": 2,
+    "composite": "source-over",
+    "shadow": 10,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      500,
+      170
+     ],
+     "to": [
+      600,
+      330
+     ],
+     "stops": [
+      [
+       0,
+       "#c3966c"
+      ],
+      [
+       1,
+       "#7a5940"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:505,290 530,230 565,185 600,175 615,200 600,260 565,305",
+    "closed": true
+   },
+   "id": 5,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    580,
+    150,
+    700,
+    260
+   ],
+   "paint": {
+    "stroke": "#4a3626",
+    "width": 2,
+    "composite": "source-over",
+    "shadow": 8,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      590,
+      160
+     ],
+     "to": [
+      690,
+      240
+     ],
+     "stops": [
+      [
+       0,
+       "#d1a97f"
+      ],
+      [
+       1,
+       "#8a6a4a"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:595,180 630,165 675,175 690,205 680,240 630,245 600,220",
+    "closed": true
+   },
+   "id": 6,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    590,
+    60,
+    640,
+    190
+   ],
+   "paint": {
+    "stroke": "#4a3626",
+    "width": 2,
+    "composite": "source-over",
+    "shadow": 8,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      590,
+      70
+     ],
+     "to": [
+      630,
+      190
+     ],
+     "stops": [
+      [
+       0,
+       "#c3966c"
+      ],
+      [
+       1,
+       "#6b4d36"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:600,180 588,120 592,66 612,78 622,170",
+    "closed": true
+   },
+   "id": 7,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    630,
+    55,
+    685,
+    190
+   ],
+   "paint": {
+    "stroke": "#4a3626",
+    "width": 2,
+    "composite": "source-over",
+    "shadow": 8,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      640,
+      60
+     ],
+     "to": [
+      680,
+      190
+     ],
+     "stops": [
+      [
+       0,
+       "#c3966c"
+      ],
+      [
+       1,
+       "#6b4d36"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:635,175 645,110 660,58 678,80 672,175",
+    "closed": true
+   },
+   "id": 8,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    280,
+    400,
+    305,
+    510
+   ],
+   "paint": {
+    "stroke": "#5f4632",
+    "width": 11,
+    "composite": "source-over",
+    "shadow": 6,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      300,
+      400
+     ],
+     "to": [
+      285,
+      500
+     ],
+     "stops": [
+      [
+       0,
+       "#8a6a4a"
+      ],
+      [
+       1,
+       "#4a3626"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:300,400 286.5,450 285,500",
+    "closed": false
+   },
+   "id": 9,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    370,
+    405,
+    415,
+    510
+   ],
+   "paint": {
+    "stroke": "#5f4632",
+    "width": 11,
+    "composite": "source-over",
+    "shadow": 6,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      390,
+      405
+     ],
+     "to": [
+      395,
+      500
+     ],
+     "stops": [
+      [
+       0,
+       "#8a6a4a"
+      ],
+      [
+       1,
+       "#4a3626"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:390,405 386.5,452.5 395,500",
+    "closed": false
+   },
+   "id": 10,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    460,
+    395,
+    515,
+    510
+   ],
+   "paint": {
+    "stroke": "#5f4632",
+    "width": 11,
+    "composite": "source-over",
+    "shadow": 6,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      480,
+      395
+     ],
+     "to": [
+      495,
+      500
+     ],
+     "stops": [
+      [
+       0,
+       "#8a6a4a"
+      ],
+      [
+       1,
+       "#4a3626"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:480,395 481.5,447.5 495,500",
+    "closed": false
+   },
+   "id": 11,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    500,
+    375,
+    560,
+    505
+   ],
+   "paint": {
+    "stroke": "#5f4632",
+    "width": 11,
+    "composite": "source-over",
+    "shadow": 6,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      520,
+      375
+     ],
+     "to": [
+      540,
+      495
+     ],
+     "stops": [
+      [
+       0,
+       "#8a6a4a"
+      ],
+      [
+       1,
+       "#4a3626"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:520,375 524,435 540,495",
+    "closed": false
+   },
+   "id": 12,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    210,
+    270,
+    270,
+    400
+   ],
+   "paint": {
+    "stroke": "#4a3626",
+    "width": 8,
+    "composite": "source-over",
+    "shadow": 5,
+    "fill": null,
+    "gradient": null,
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:255,300 220,320 212,365 225,395",
+    "closed": false
+   },
+   "id": 13,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    500,
+    220,
+    580,
+    290
+   ],
+   "paint": {
+    "stroke": "#3d2c20",
+    "width": 3,
+    "composite": "source-over",
+    "shadow": 0,
+    "fill": null,
+    "gradient": null,
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:510,262 525,240 540,232 558,215 575,205",
+    "closed": false
+   },
+   "id": 14,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    635,
+    190,
+    655,
+    210
+   ],
+   "paint": {
+    "stroke": "#334155",
+    "width": 0,
+    "composite": "source-over",
+    "shadow": 0,
+    "fill": null,
+    "gradient": {
+     "type": "radial",
+     "c": [
+      645,
+      198
+     ],
+     "r": 10,
+     "stops": [
+      [
+       0,
+       "#1c1917"
+      ],
+      [
+       1,
+       "#4a3626"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "ellipse",
+    "b": [
+     637,
+     190,
+     653,
+     206
+    ]
+   },
+   "id": 15,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    670,
+    215,
+    682,
+    225
+   ],
+   "paint": {
+    "stroke": "#334155",
+    "width": 0,
+    "composite": "source-over",
+    "shadow": 0,
+    "fill": null,
+    "gradient": {
+     "type": "radial",
+     "c": [
+      676,
+      220
+     ],
+     "r": 6,
+     "stops": [
+      [
+       0,
+       "#3d2c20"
+      ],
+      [
+       1,
+       "#8a6a4a"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "ellipse",
+    "b": [
+     670,
+     215,
+     682,
+     225
+    ]
+   },
+   "id": 16,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    300,
+    260,
+    470,
+    310
+   ],
+   "paint": {
+    "stroke": "#334155",
+    "width": 0,
+    "composite": "screen",
+    "shadow": 0,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      320,
+      260
+     ],
+     "to": [
+      470,
+      300
+     ],
+     "stops": [
+      [
+       0,
+       "rgba(255,240,210,.55)"
+      ],
+      [
+       1,
+       "rgba(255,240,210,0)"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "path",
+    "d": "smooth:310,285 360,265 420,268 470,285",
+    "closed": false
+   },
+   "id": 17,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "b": [
+    330,
+    245,
+    470,
+    330
+   ],
+   "clip": [
+    330,
+    245,
+    470,
+    330
+   ],
+   "paint": {
+    "stroke": "#5b2c0e",
+    "width": 1.6,
+    "composite": "source-over",
+    "shadow": 6,
+    "fill": null,
+    "gradient": {
+     "type": "linear",
+     "from": [
+      330,
+      245
+     ],
+     "to": [
+      470,
+      330
+     ],
+     "stops": [
+      [
+       0,
+       "#b45309"
+      ],
+      [
+       1,
+       "#7c2d12"
+      ]
+     ]
+    },
+    "pattern": null
+   },
+   "shape": {
+    "type": "poly",
+    "pts": [
+     [
+      340,
+      255
+     ],
+     [
+      455,
+      255
+     ],
+     [
+      465,
+      315
+     ],
+     [
+      330,
+      315
+     ]
+    ]
+   },
+   "id": 18,
+   "layer": "main",
+   "role": "Foreground",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "layer": "annot",
+   "b": [
+    24,
+    20,
+    520,
+    60
+   ],
+   "paint": {
+    "stroke": "#334155",
+    "width": 1.6,
+    "composite": "source-over",
+    "shadow": 0,
+    "fill": null,
+    "gradient": null,
+    "pattern": null
+   },
+   "shape": {
+    "type": "text",
+    "text": "Canvas 2D 能力演示 · 贝塞尔 / 渐变 / 图案 / 裁剪 / 合成 / 阴影",
+    "x": 24,
+    "y": 44,
+    "size": 20,
+    "shadow": true,
+    "measured_width": 553.5397338867188,
+    "measured_height": 21
+   },
+   "id": 19,
+   "role": "Annotation",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "layer": "annot",
+   "b": [
+    24,
+    500,
+    700,
+    540
+   ],
+   "paint": {
+    "stroke": "#334155",
+    "width": 1.6,
+    "composite": "source-over",
+    "shadow": 0,
+    "fill": null,
+    "gradient": null,
+    "pattern": null
+   },
+   "shape": {
+    "type": "text",
+    "text": "同一份 DisplayList IR 可导出 · 像素不是交付物",
+    "x": 24,
+    "y": 528,
+    "size": 15,
+    "shadow": true,
+    "measured_width": 316.57733154296875,
+    "measured_height": 17
+   },
+   "id": 20,
+   "role": "Annotation",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  },
+  {
+   "layer": "annot",
+   "b": [
+    700,
+    60,
+    880,
+    100
+   ],
+   "paint": {
+    "stroke": "#334155",
+    "width": 1.6,
+    "composite": "source-over",
+    "shadow": 0,
+    "fill": null,
+    "gradient": null,
+    "pattern": null
+   },
+   "shape": {
+    "type": "region",
+    "b": [
+     690,
+     70,
+     880,
+     120
+    ],
+    "name": "region: 局部细化区"
+   },
+   "id": 21,
+   "role": "Annotation",
+   "origin": "user_specified",
+   "confidence": 1,
+   "locked": true
+  }
+ ]
+}

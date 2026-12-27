@@ -1,0 +1,11 @@
+inkforge deliver 报告（真实 Provider 优先 / 精确实体 / 工程图）
+==================================================
+[1] Provider：delivery-hybrid（curl 桥接 OpenAI 兼容接口；key 未配置→本地确定性，失败自动降级）
+[2] 区域蒙版已注册，后续 add_object 越界将被整批拒绝 → revision 4
+[3] critic 循环：2 轮，best score=0.00305 @rev5，终止=round-limit
+    rev5 score=0.00305 kept=true critique=误差仍偏高，优先修正最差网格单元 (3,5) 附近的构图，保持其余对象锁定
+    rev6 score=0.00305 kept=false critique=误差仍偏高，优先修正最差网格单元 (3,5) 附近的构图，保持其余对象锁定
+[4] STEP AP203：6 解析面，8215 字节；读回 faces=6 shell=1 solid=1，体积 48982.45 vs 48982.45，相对误差 1.49e-16 → Pass
+[5] 工程图：四视图 + 尺寸标注 + 标题栏 → engineering-drawing.svg
+[6] 归档：revision=5，对象 10，图层 2，区域 1，审计 7 条
+[7] 降级自检：来源=degraded-local，批次可解析=true

@@ -1,0 +1,10 @@
+{
+  "request_id": "agent-refine-001",
+  "revision": 0,
+  "commands": [
+    {"op":"layer","action":"add","name":"背景"},
+    {"op":"add_object","shape":"semantic_instance","label":"大山","bbox":{"min_x":240,"min_y":10,"max_x":420,"max_y":140},"layer":"背景","origin":"model_guess","confidence":0.82,"locked":true,"explanation":"agent 依据意图推测：在兔子后方加大山"},
+    {"op":"add_object","shape":"semantic_instance","label":"树林","bbox":{"min_x":30,"min_y":160,"max_x":200,"max_y":300},"layer":"背景","origin":"model_guess","confidence":0.78,"locked":true,"explanation":"agent 依据意图推测：在乌龟周围加树林"},
+    {"op":"param","name":"base_length","value":105,"min":10,"max":500,"unit":"mm"}
+  ]
+}

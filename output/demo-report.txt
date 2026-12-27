@@ -1,0 +1,11 @@
+inkforge demo 报告
+===================
+[1] 手绘种子：4 笔画 → 1 笔画组（停顿判定 1100ms）
+[2] 零模型规整：4 图元，耗时 250.197µs，升级冷路径=false
+    原子提交 revision=1，新增对象 4
+[3] 语义实例与图层：revision=2，兔子/乌龟已锁定
+[4] Provider 规划：来源=degraded-local（模型调用超时 → 静默降级，核心绘制不断）
+    细化提交 revision=3，新增 3 个背景实例，含模型推测=true
+[5] 锁定闸：移动已锁定兔子 → Err(ObjectLocked(5))
+[6] 导出：drawing.svg / drawing.dxf / scene.json；对象 9 个，图层 2 个，审计 3 条
+    来源分布：几何确定 4 / 模型推测 3 / 用户指定 2

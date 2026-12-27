@@ -1,0 +1,9 @@
+[package]
+name = "evidence"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+motifs = { path = "../motifs" }
+ink-core = { path = "../ink-core" }

@@ -1,0 +1,28 @@
+[package]
+name = "inkforge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "inkforge"
+path = "src/main.rs"
+
+[features]
+default = []
+skia = ["render/skia"]
+resvg = ["render/resvg"]
+full = ["skia", "resvg"]
+
+[dependencies]
+ink-core = { path = "../ink-core" }
+geom-snap = { path = "../geom-snap" }
+grouping = { path = "../grouping" }
+recognizers = { path = "../recognizers" }
+commands = { path = "../commands" }
+providers = { path = "../providers" }
+evidence = { path = "../evidence" }
+kernels = { path = "../kernels" }
+mesh3d = { path = "../mesh3d" }
+exporters = { path = "../exporters" }
+render = { path = "../render" }

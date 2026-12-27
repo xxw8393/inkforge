@@ -1,0 +1,9 @@
+inkforge pipeline 报告（P4 证据 → P5 约束/特征树 → P6 3D）
+========================================
+[P4] 证据绑定 revision=3：error=0.00609，最差单元=[(3, 4), (0, 4), (3, 7)]，主色 bins=4，采样点=40，扫描分段=3
+     产物：evidence-current.ppm / evidence-reference.ppm / evidence-diff.ppm / evidence-preview.svg
+[P5a] 约束求解：抖动后 rms=0.01308 → 求解 1.76e-9：Converged { dof: 1 }，iter=5，dof=1，rank=5/残差 5
+[P5b] 特征树：features=3 params=2，重算 3 个特征；base_length 100→130 使挤出深度 8.00→10.40；失效场景 valid=2 failed=1，恢复后 valid=3
+[P6] 3D 挤出：轮廓 4 点，depth=10.40mm，12 三角面，有向体积=63677.2mm³，iso 视图可见像素=9602
+     产物：model.stl / model.obj / orbit-iso.ppm / orbit-front.ppm / orbit-top.ppm
+[回归] 外部 provider 命令批次可解析=true

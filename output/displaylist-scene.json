@@ -1,0 +1,34 @@
+{
+  "revision": 1,
+  "layers": ["default", "bg", "main", "annot"],
+  "hidden_layers": [],
+  "viewport": [0.000, 0.000, 900.000, 560.000],
+  "regions": [{"name":"region: 局部细化区","min_x":690.000,"min_y":70.000,"max_x":880.000,"max_y":120.000}],
+  "parameters": {
+  },
+  "objects": [
+    {"id": 1, "kind": "rect", "layer": "bg", "role": "Background", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 无损视口裁剪背景层"},
+    {"id": 2, "kind": "rect", "layer": "bg", "role": "Background", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 无损视口裁剪背景层"},
+    {"id": 3, "kind": "polyline", "layer": "bg", "role": "Background", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 4, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 5, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 6, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 7, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 8, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 9, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 10, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 11, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 12, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 13, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 14, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 15, "kind": "ellipse", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 16, "kind": "ellipse", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 17, "kind": "cubic_path", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 18, "kind": "polyline", "layer": "main", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 19, "kind": "text", "layer": "annot", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"},
+    {"id": 20, "kind": "text", "layer": "annot", "role": "Annotation", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "IR 直通（零降级）"}
+  ],
+  "audit": [
+    {"revision": 1, "request_id": "canvas-displaylist", "action": "25 commands", "actor": "canvas-displaylist", "ok": true}
+  ]
+}

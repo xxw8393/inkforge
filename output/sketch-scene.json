@@ -1,0 +1,13 @@
+{
+  "revision": 1,
+  "layers": ["default"],
+  "parameters": {
+  },
+  "objects": [
+    {"id": 1, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": false, "source_strokes": [1], "explanation": "直线拟合 rms=0.429，正交吸附=true"},
+    {"id": 2, "kind": "rect", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": false, "source_strokes": [2], "explanation": "闭合四边、直角容差 12° 内，按首边平方化重建角点"}
+  ],
+  "audit": [
+    {"revision": 1, "request_id": "sketch-0", "action": "2 commands", "actor": "geometric-hotpath", "ok": true}
+  ]
+}

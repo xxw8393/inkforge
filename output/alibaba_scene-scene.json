@@ -1,0 +1,39 @@
+{
+  "revision": 4,
+  "layers": ["default", "绘本", "背景生成"],
+  "hidden_layers": ["default"],
+  "regions": [{"name":"场景区","min_x":400.000,"min_y":80.000,"max_x":720.000,"max_y":400.000}],
+  "parameters": {
+  },
+  "objects": [
+    {"id": 1, "kind": "rect", "layer": "default", "role": "Seed", "origin": "Geometric", "confidence": 1.00, "locked": false, "has_paint": false, "source_strokes": [1], "explanation": "闭合四边、直角容差 12° 内，按首边平方化重建角点"},
+    {"id": 2, "kind": "line", "layer": "default", "role": "Seed", "origin": "Geometric", "confidence": 1.00, "locked": false, "has_paint": false, "source_strokes": [2], "explanation": "直线拟合 rms=0.723，正交吸附=true"},
+    {"id": 3, "kind": "semantic_instance", "layer": "绘本", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "大模型按手绘种子意图逐步细化"},
+    {"id": 4, "kind": "semantic_instance", "layer": "绘本", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "大模型按手绘种子意图逐步细化"},
+    {"id": 5, "kind": "semantic_instance", "layer": "绘本", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "大模型按手绘种子意图逐步细化"},
+    {"id": 6, "kind": "semantic_instance", "layer": "绘本", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "大模型按手绘种子意图逐步细化"},
+    {"id": 7, "kind": "semantic_instance", "layer": "绘本", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "大模型按手绘种子意图逐步细化"},
+    {"id": 8, "kind": "text", "layer": "绘本", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": ""},
+    {"id": 9, "kind": "text", "layer": "绘本", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": ""},
+    {"id": 10, "kind": "text", "layer": "绘本", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": ""},
+    {"id": 11, "kind": "text", "layer": "绘本", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": ""},
+    {"id": 12, "kind": "triangle", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：山体轮廓（seed 确定性）"},
+    {"id": 13, "kind": "triangle", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：山体轮廓（seed 确定性）"},
+    {"id": 14, "kind": "triangle", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 15, "kind": "line", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 16, "kind": "triangle", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 17, "kind": "line", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 18, "kind": "triangle", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 19, "kind": "line", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 20, "kind": "triangle", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 21, "kind": "line", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 22, "kind": "triangle", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 23, "kind": "line", "layer": "背景生成", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "程序化局部生成：树干"}
+  ],
+  "audit": [
+    {"revision": 1, "request_id": "sketch-0", "action": "2 commands", "actor": "mcp-agent", "ok": true},
+    {"revision": 2, "request_id": "alibaba-seed-1", "action": "11 commands", "actor": "mcp-agent", "ok": true},
+    {"revision": 3, "request_id": "alibaba-refine-2", "action": "2 commands", "actor": "mcp-agent", "ok": true},
+    {"revision": 4, "request_id": "localgen-20261227-3", "action": "13 commands", "actor": "mcp-agent", "ok": true}
+  ]
+}

@@ -1,0 +1,22 @@
+[package]
+name = "render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+skia = ["dep:tiny-skia"]
+resvg = ["dep:resvg", "skia"]
+
+[dependencies]
+ink-core = { path = "../ink-core" }
+evidence = { path = "../evidence" }
+exporters = { path = "../exporters" }
+motifs = { path = "../motifs" }
+# 与 resvg 0.45 内部依赖保持同一版本（0.11.4），两条光栅路径才是真正同源
+tiny-skia = { version = "=0.11.4", default-features = false, features = ["std", "simd", "png-format"], optional = true }
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"], optional = true }
+
+[dev-dependencies]
+commands = { path = "../commands" }

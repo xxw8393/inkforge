@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>InkForge · 救生艇 3D 放样与素描实时预览</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --panel: #ffffff;
+    --ink: #0f172a;
+    --muted: #475569;
+    --line: #cbd5e1;
+    --accent: #0369a1;
+    --accent-soft: #e0f2fe;
+    --orange: #ea580c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .title {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .title h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+  }
+  .title span {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .badge {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 500;
+  }
+  .main {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .stage {
+    flex: 1;
+    position: relative;
+    min-width: 0;
+    background: #eef2f6;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+    touch-action: none;
+  }
+  canvas:active { cursor: grabbing; }
+  .hint {
+    position: absolute;
+    left: 14px;
+    bottom: 12px;
+    font-size: 11.5px;
+    color: var(--muted);
+    background: rgba(255,255,255,0.85);
+    backdrop-filter: blur(4px);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 5px 10px;
+    pointer-events: none;
+  }
+  .hud-stats {
+    position: absolute;
+    right: 14px;
+    bottom: 12px;
+    font-size: 11px;
+    color: var(--muted);
+    background: rgba(255,255,255,0.85);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  aside {
+    width: 248px;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+  }
+  .group h2 {
+    margin: 0 0 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .btn-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  button {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: #ffffff;
+    color: var(--ink);
+    font-size: 12px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  button:hover { border-color: #94a3b8; background: #f8fafc; }
+  button.active {
+    background: var(--ink);
+    color: #fff;
+    border-color: var(--ink);
+  }
+  .slider-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .slider-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+  .specs {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+    font-size: 11.5px;
+  }
+  .specs div {
+    display: flex;
+    justify-content: space-between;
+    padding: 5px 8px;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .specs div:last-child { border-bottom: none; }
+  .specs span:first-child { color: var(--muted); }
+  .specs span:last-child { font-weight: 500; font-variant-numeric: tabular-nums; }
+  .note {
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--muted);
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 8px;
+  }
+  @media (max-width: 720px) {
+    .main { flex-direction: column; }
+    aside { width: 100%; border-left: none; border-top: 1px solid var(--line); max-height: 44vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>救生艇 3D 放样与素描实时预览</h1>
+    <span>主视 + 俯视 + 剖面 A—A 参数化重建</span>
+  </div>
+  <span class="badge">纯离线 Canvas 3D · 零外部依赖</span>
+</header>
+<div class="main">
+  <div class="stage">
+    <canvas id="cv"></canvas>
+    <div class="hint">拖拽旋转 360° · 滚轮缩放 · 双击重置视角</div>
+    <div class="hud-stats" id="stats">加载网格中...</div>
+  </div>
+  <aside>
+    <div class="group">
+      <h2>渲染模式</h2>
+      <div class="btn-grid">
+        <button data-mode="solid" class="active">CAD 实体</button>
+        <button data-mode="sketch">钢笔素描</button>
+        <button data-mode="wire">工程线框</button>
+        <button data-mode="section">剖面 A—A</button>
+      </div>
+    </div>
+    <div class="group">
+      <h2>视角预设（对应四视图）</h2>
+      <div class="btn-grid">
+        <button data-view="persp" class="active">3/4 透视</button>
+        <button data-view="iso">等轴测 ISO</button>
+        <button data-view="front">主视图</button>
+        <button data-view="top">俯视图</button>
+        <button data-view="side">侧视图</button>
+        <button data-view="stern">尾舱视角</button>
+      </div>
+    </div>
+    <div class="group">
+      <h2>实时剖切滑块（A—A）</h2>
+      <div class="slider-row">
+        <div class="slider-label">
+          <span>纵向剖切位置</span>
+          <span id="cutVal">100%（完整船体）</span>
+        </div>
+        <input type="range" id="cutRange" min="12" max="100" value="100" />
+      </div>
+    </div>
+    <div class="group">
+      <h2>几何规格（同源图纸）</h2>
+      <div class="specs">
+        <div><span>总长 LOA</span><span>380.0 mm</span></div>
+        <div><span>型宽 B</span><span>148.0 mm</span></div>
+        <div><span>型深 D</span><span>128.0 mm</span></div>
+        <div><span>壳厚 t</span><span>8.0 mm</span></div>
+        <div><span>横肋板</span><span>5 道 (F1–F5)</span></div>
+        <div><span>水密舱</span><span>首/尾双浮力舱</span></div>
+      </div>
+    </div>
+    <div class="note">
+      与单轴拉伸不同，本视图将<b>侧视舷弧/龙骨</b>、<b>俯视船宽曲线</b>与<b>U 型横剖面</b>放样（Loft）成双壳三维网格；切换「钢笔素描」可查看基于面法线实时计算的交叉排线效果。
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const statsEl = document.getElementById('stats');
+  const cutRange = document.getElementById('cutRange');
+  const cutVal = document.getElementById('cutVal');
+
+  let mode = 'solid';
+  let yaw = -0.68;
+  let pitch = 0.40;
+  let zoom = 1.05;
+  let ortho = false;
+  let cutU = 1.0;
+
+  // --- Parametric Boat Hull (exact L=380, B=148, D=128, t=8) ---
+  function sheerZ(u) { return 112 - 18 * Math.sin(Math.PI * u) + 26 * Math.pow(u, 2.4); }
+  function keelZ(u) {
+    if (u < 0.14) return 10 + 38 * Math.pow((0.14 - u) / 0.14, 2.1);
+    if (u > 0.78) return 10 + 110 * Math.pow((u - 0.78) / 0.22, 2.2);
+    return 6 + 6 * Math.pow((u - 0.45) * 2, 2);
+  }
+  function halfBeam(u) {
+    if (u < 0.46) return 46 + 28 * Math.sin((u / 0.46) * Math.PI / 2);
+    const t = (u - 0.46) / 0.54;
+    return 74 * Math.sqrt(Math.max(0, 1 - Math.pow(t, 1.65)));
+  }
+  function hullPt(u, s, inset = 0) {
+    const x = (u - 0.5) * 380;
+    const hb = Math.max(0, halfBeam(u) - inset);
+    const sz = sheerZ(u);
+    let kz = keelZ(u) + inset * 0.75;
+    if (kz > sz - 2) kz = sz - 2;
+    const theta = Math.abs(s) * Math.PI / 2;
+    const y = Math.sign(s || 1) * hb * Math.pow(Math.sin(theta), 0.85);
+    const z = kz + (sz - kz) * (1 - Math.pow(Math.cos(theta), 0.92));
+    return [x, y, z];
+  }
+
+  const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const dot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const norm = a => { const l = Math.hypot(a[0],a[1],a[2]) || 1; return [a[0]/l,a[1]/l,a[2]/l]; };
+
+  function addQuad(list, p0, p1, p2, p3, rgb, kind, uAvg, doubleSided = false, outRef = null) {
+    let n = norm(cross(sub(p1, p0), sub(p3, p0)));
+    const cen = [(p0[0]+p1[0]+p2[0]+p3[0])/4, (p0[1]+p1[1]+p2[1]+p3[1])/4, (p0[2]+p1[2]+p2[2]+p3[2])/4];
+    if (outRef && dot(n, sub(cen, outRef)) < 0) n = [-n[0], -n[1], -n[2]];
+    list.push({ pts: [p0, p1, p2, p3], n, cen, rgb, kind, u: uAvg, doubleSided });
+  }
+
+  // Build watertight lofted dual-shell geometry + ribs + thwarts + keel + rudder + tanks + lifebuoy
+  const quads = [];
+  const NU = 30, NS = 16;
+  for (let i = 0; i < NU; i++) {
+    const u0 = i / NU, u1 = (i + 1) / NU, um = (u0 + u1) * 0.5;
+    for (let j = 0; j < NS; j++) {
+      const s0 = -1 + 2 * j / NS, s1 = -1 + 2 * (j + 1) / NS;
+      // Outer hull
+      addQuad(quads, hullPt(u0,s0), hullPt(u1,s0), hullPt(u1,s1), hullPt(u0,s1), [219, 234, 254], 'outer', um, false, [0, 0, 125]);
+      // Inner hull (t=8 mm inset)
+      const p0i = hullPt(u0,s0,8), p1i = hullPt(u1,s0,8), p2i = hullPt(u1,s1,8), p3i = hullPt(u0,s1,8);
+      addQuad(quads, p0i, p3i, p2i, p1i, [241, 245, 249], 'inner', um, false, null);
+      // Fix inner normal toward center top
+      const q = quads[quads.length - 1];
+      if (dot(q.n, [-q.cen[0]*0.01, -q.cen[1], 140 - q.cen[2]]) < 0) q.n = [-q.n[0], -q.n[1], -q.n[2]];
+    }
+    // Gunwale cap strips (port & starboard)
+    for (const s of [-1, 1]) {
+      const o0 = hullPt(u0, s), o1 = hullPt(u1, s), i1 = hullPt(u1, s, 8), i0 = hullPt(u0, s, 8);
+      addQuad(quads, o0, o1, i1, i0, [30, 58, 95], 'gunwale', um, true, null);
+    }
+  }
+  // Transom stern wall
+  for (let j = 0; j < NS; j++) {
+    const s0 = -1 + 2 * j / NS, s1 = -1 + 2 * (j + 1) / NS;
+    addQuad(quads, hullPt(0,s0), hullPt(0,s1), hullPt(0,s1,8), hullPt(0,s0,8), [30, 58, 95], 'gunwale', 0, true, null);
+    addQuad(quads, hullPt(0,s0), hullPt(0,s1), [hullPt(0,s1)[0], hullPt(0,s1)[1]*0.01, sheerZ(0)], [hullPt(0,s0)[0], hullPt(0,s0)[1]*0.01, sheerZ(0)], [203, 213, 225], 'transom', 0, true, null);
+  }
+  // External keel bar
+  for (let i = 2; i < NU - 6; i++) {
+    const u0 = i / NU, u1 = (i + 1) / NU, um = (u0 + u1) * 0.5;
+    const x0 = (u0-0.5)*380, x1 = (u1-0.5)*380, z0 = keelZ(u0), z1 = keelZ(u1), kw = 4.5, kh = 9;
+    addQuad(quads, [x0,-kw,z0],[x1,-kw,z1],[x1,-kw,z1-kh],[x0,-kw,z0-kh], [51,65,85], 'keel', um, true);
+    addQuad(quads, [x0,kw,z0],[x1,kw,z1],[x1,kw,z1-kh],[x0,kw,z0-kh], [51,65,85], 'keel', um, true);
+    addQuad(quads, [x0,-kw,z0-kh],[x1,-kw,z1-kh],[x1,kw,z1-kh],[x0,kw,z0-kh], [30,41,59], 'keel', um, true);
+  }
+  // Rudder blade at stern
+  addQuad(quads, [-190,-2,28],[-212,-2,22],[-206,-2,72],[-190,-2,72], [148,163,184], 'rudder', 0, true);
+  addQuad(quads, [-190,2,28],[-212,2,22],[-206,2,72],[-190,2,72], [148,163,184], 'rudder', 0, true);
+
+  // 5 Transverse ribs (F1..F5) inside hull
+  const ribUs = [0.24, 0.37, 0.50, 0.63, 0.76];
+  for (const ru of ribUs) {
+    const du = 0.008;
+    for (let j = 0; j < 14; j++) {
+      const s0 = -1 + 2 * j / 14, s1 = -1 + 2 * (j + 1) / 14;
+      const a0 = hullPt(ru - du, s0, 8), a1 = hullPt(ru - du, s1, 8);
+      const b0 = hullPt(ru - du, s0, 14), b1 = hullPt(ru - du, s1, 14);
+      const c0 = hullPt(ru + du, s0, 14), c1 = hullPt(ru + du, s1, 14);
+      addQuad(quads, a0, a1, b1, b0, [71, 85, 105], 'rib', ru, true);
+      addQuad(quads, b0, b1, c1, c0, [100, 116, 139], 'rib', ru, true);
+    }
+  }
+  // 3 Thwart benches (warm oak)
+  for (const uc of [0.30, 0.50, 0.70]) {
+    const u0 = uc - 0.055, u1 = uc + 0.055;
+    const x0 = (u0 - 0.5) * 380, x1 = (u1 - 0.5) * 380;
+    const hb = Math.min(halfBeam(u0), halfBeam(u1)) - 9;
+    const zt = sheerZ(uc) - 22, zb = zt - 7;
+    addQuad(quads, [x0,-hb,zt],[x1,-hb,zt],[x1,hb,zt],[x0,hb,zt], [253, 230, 138], 'bench', uc, true);
+    addQuad(quads, [x0,-hb,zb],[x1,-hb,zb],[x1,hb,zb],[x0,hb,zb], [180, 130, 60], 'bench', uc, true);
+    addQuad(quads, [x0,-hb,zb],[x1,-hb,zb],[x1,-hb,zt],[x0,-hb,zt], [217, 169, 96], 'bench', uc, true);
+    addQuad(quads, [x0,hb,zb],[x1,hb,zb],[x1,hb,zt],[x0,hb,zt], [217, 169, 96], 'bench', uc, true);
+    addQuad(quads, [x0,-hb,zb],[x0,hb,zb],[x0,hb,zt],[x0,-hb,zt], [217, 169, 96], 'bench', uc, true);
+    addQuad(quads, [x1,-hb,zb],[x1,hb,zb],[x1,hb,zt],[x1,-hb,zt], [217, 169, 96], 'bench', uc, true);
+  }
+  // Stern & bow watertight buoyancy tanks
+  for (const [ua, ub] of [[0.01, 0.16], [0.81, 0.99]]) {
+    const steps = 6;
+    for (let i = 0; i < steps; i++) {
+      const u0 = ua + (ub - ua) * i / steps, u1 = ua + (ub - ua) * (i + 1) / steps;
+      const x0 = (u0-0.5)*380, x1 = (u1-0.5)*380;
+      const b0 = Math.max(0, halfBeam(u0)-8), b1 = Math.max(0, halfBeam(u1)-8);
+      const z0 = sheerZ(u0)-10, z1 = sheerZ(u1)-10;
+      addQuad(quads, [x0,-b0,z0],[x1,-b1,z1],[x1,b1,z1],[x0,b0,z0], [186, 230, 253], 'tank', (u0+u1)*0.5, true);
+    }
+    const xb = (ub === 0.16 ? ub : ua), xw = (xb-0.5)*380, hw = Math.max(0, halfBeam(xb)-8), zw = sheerZ(xb)-10;
+    addQuad(quads, [xw,-hw,keelZ(xb)+8],[xw,hw,keelZ(xb)+8],[xw,hw,zw],[xw,-hw,zw], [125, 211, 252], 'tank', xb, true);
+  }
+  // Lifebuoy torus mounted on stern buoyancy deck (SOLAS orange/white)
+  const bc = [-142, 0, sheerZ(0.11) - 5];
+  const R = 21, r = 6.5, NuB = 16, NvB = 8;
+  for (let i = 0; i < NuB; i++) {
+    const a0 = i / NuB * Math.PI * 2, a1 = (i + 1) / NuB * Math.PI * 2;
+    const isOrange = Math.floor((i + 1) / 2) % 2 === 0;
+    const col = isOrange ? [234, 88, 12] : [255, 255, 255];
+    for (let j = 0; j < NvB; j++) {
+      const b0 = j / NvB * Math.PI * 2, b1 = (j + 1) / NvB * Math.PI * 2;
+      const pt = (a, b) => [
+        bc[0] + (R + r * Math.cos(b)) * Math.cos(a),
+        bc[1] + (R + r * Math.cos(b)) * Math.sin(a),
+        bc[2] + r * Math.sin(b),
+      ];
+      addQuad(quads, pt(a0,b0), pt(a1,b0), pt(a1,b1), pt(a0,b1), col, 'buoy', 0.11, true);
+    }
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = cv.parentElement.getBoundingClientRect();
+    cv.width = Math.max(1, Math.floor(rect.width * dpr));
+    cv.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    render();
+  }
+
+  function drawHatch(pts, angle, spacing, color, lw) {
+    // Simple polygon scanline hatching in screen space
+    const c = Math.cos(-angle), s = Math.sin(-angle);
+    const rot = pts.map(([x, y]) => [x * c - y * s, x * s + y * c]);
+    let minY = Infinity, maxY = -Infinity;
+    for (const [, y] of rot) { if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    const ic = Math.cos(angle), is = Math.sin(angle);
+    for (let y = minY + spacing * 0.4; y < maxY; y += spacing) {
+      const xs = [];
+      for (let i = 0; i < rot.length; i++) {
+        const [x1, y1] = rot[i], [x2, y2] = rot[(i + 1) % rot.length];
+        if ((y1 <= y && y < y2) || (y2 <= y && y < y1)) {
+          xs.push(x1 + (y - y1) / (y2 - y1) * (x2 - x1));
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const x1 = xs[k], x2 = xs[k + 1];
+        if (x2 - x1 < 1.2) continue;
+        ctx.moveTo(x1 * ic - y * is, x1 * is + y * ic);
+        ctx.lineTo(x2 * ic - y * is, x2 * is + y * ic);
+      }
+    }
+    ctx.stroke();
+  }
+
+  function render() {
+    const w = cv.parentElement.clientWidth;
+    const h = cv.parentElement.clientHeight;
+    if (!w || !h) return;
+
+    // Background per mode
+    if (mode === 'sketch') {
+      const g = ctx.createRadialGradient(w*0.48, h*0.44, 40, w*0.5, h*0.5, Math.max(w,h)*0.7);
+      g.addColorStop(0, '#fdfbf5');
+      g.addColorStop(0.75, '#f4ede0');
+      g.addColorStop(1, '#e7dcc8');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    } else if (mode === 'wire') {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#f8fafc');
+      g.addColorStop(1, '#e2e8f0');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    const target = [0, 0, 62];
+    const dist = 680;
+    const cam = [
+      target[0] + dist * Math.cos(pitch) * Math.cos(yaw),
+      target[1] + dist * Math.cos(pitch) * Math.sin(yaw),
+      target[2] + dist * Math.sin(pitch),
+    ];
+    const fwd = norm(sub(target, cam));
+    const upRef = Math.abs(fwd[2]) > 0.98 ? [0, 1, 0] : [0, 0, 1];
+    const right = norm(cross(fwd, upRef));
+    const up = norm(cross(right, fwd));
+    const light = norm([-0.42, -0.58, 0.72]);
+    const scaleBase = Math.min(w, h) * 0.00205 * zoom;
+
+    const project = p => {
+      const v = sub(p, cam);
+      const xc = dot(v, right), yc = dot(v, up), zc = dot(v, fwd);
+      const s = ortho ? scaleBase * 680 : scaleBase * 720 / Math.max(40, zc);
+      return [w * 0.5 + xc * s, h * 0.52 - yc * s, zc];
+    };
+
+    // Subtle ground grid
+    ctx.strokeStyle = mode === 'wire' ? 'rgba(148,163,184,0.16)' : mode === 'sketch' ? 'rgba(120,108,90,0.15)' : 'rgba(100,116,139,0.20)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let x = -220; x <= 220; x += 44) {
+      const a = project([x, -120, 0]), b = project([x, 120, 0]);
+      ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+    }
+    for (let y = -120; y <= 120; y += 40) {
+      const a = project([-220, y, 0]), b = project([220, y, 0]);
+      ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+    }
+    ctx.stroke();
+
+    // Soft cast shadow on ground plane
+    if (mode === 'solid' || mode === 'sketch' || mode === 'section') {
+      const sh = [];
+      for (let i = 0; i <= 20; i++) {
+        const u = i / 20;
+        if (u > cutU) break;
+        sh.push(project([(u-0.5)*380, -halfBeam(u)*0.85, 0]));
+      }
+      for (let i = 20; i >= 0; i--) {
+        const u = i / 20;
+        if (u > cutU) continue;
+        sh.push(project([(u-0.5)*380, halfBeam(u)*0.85, 0]));
+      }
+      if (sh.length > 2) {
+        ctx.beginPath();
+        ctx.moveTo(sh[0][0], sh[0][1]);
+        for (let i = 1; i < sh.length; i++) ctx.lineTo(sh[i][0], sh[i][1]);
+        ctx.closePath();
+        ctx.fillStyle = mode === 'sketch' ? 'rgba(92,82,66,0.16)' : 'rgba(15,23,42,0.10)';
+        ctx.fill();
+      }
+    }
+
+    // Painter's depth sort with live A-A cutaway filter
+    const list = [];
+    for (const q of quads) {
+      if (q.u > cutU) continue;
+      const pp = q.pts.map(project);
+      const z = (pp[0][2] + pp[1][2] + pp[2][2] + pp[3][2]) * 0.25;
+      const toCam = norm(sub(cam, q.cen));
+      const ndv = dot(q.n, toCam);
+      if (!q.doubleSided && ndv < -0.18 && cutU >= 0.99) continue;
+      const ndl = Math.max(0, dot(q.n, light));
+      const ndlRaw = dot(q.n, light);
+      list.push({ z, pp, q, ndl, ndlRaw });
+    }
+    list.sort((a, b) => b.z - a.z);
+
+    for (const { pp, q, ndl, ndlRaw } of list) {
+      ctx.beginPath();
+      ctx.moveTo(pp[0][0], pp[0][1]);
+      ctx.lineTo(pp[1][0], pp[1][1]);
+      ctx.lineTo(pp[2][0], pp[2][1]);
+      ctx.lineTo(pp[3][0], pp[3][1]);
+      ctx.closePath();
+
+      if (mode === 'wire') {
+        const col = q.kind === 'rib' ? '#f59e0b' : q.kind === 'bench' ? '#fde047' : q.kind === 'buoy' ? '#fb923c' : '#38bdf8';
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = q.kind === 'outer' ? 0.55 : 0.85;
+        ctx.lineWidth = q.kind === 'rib' ? 1.0 : 0.7;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else if (mode === 'sketch') {
+        const shade = 0.62 + 0.36 * ndl;
+        const r = Math.min(252, Math.round(244 * shade + 10));
+        const g = Math.min(246, Math.round(236 * shade + 9));
+        const b = Math.min(236, Math.round(222 * shade + 8));
+        ctx.fillStyle = q.kind === 'bench' ? `rgb(${Math.round(234*shade)},${Math.round(212*shade)},${Math.round(170*shade)})`
+                      : q.kind === 'buoy' && q.rgb[0] > 200 && q.rgb[1] < 120 ? `rgb(${Math.round(215*shade)},${Math.round(108*shade)},${Math.round(52*shade)})`
+                      : `rgb(${r},${g},${b})`;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(41,37,36,0.16)';
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+        if (ndlRaw < 0.38) {
+          drawHatch(pp.map(p => [p[0], p[1]]), Math.PI / 4, ndlRaw < 0.05 ? 4.2 : 6.0, 'rgba(41,37,36,0.42)', 0.6);
+        }
+        if (ndlRaw < 0.02) {
+          drawHatch(pp.map(p => [p[0], p[1]]), -Math.PI / 4, 5.2, 'rgba(28,25,23,0.34)', 0.55);
+        }
+      } else {
+        // CAD Solid / Section A-A
+        const k = 0.44 + 0.56 * ndl;
+        const r = Math.min(255, Math.round(q.rgb[0] * k));
+        const g = Math.min(255, Math.round(q.rgb[1] * k));
+        const b = Math.min(255, Math.round(q.rgb[2] * k));
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(15,23,42,${q.kind === 'gunwale' || q.kind === 'rib' ? 0.38 : 0.14})`;
+        ctx.lineWidth = 0.55;
+        ctx.stroke();
+      }
+    }
+
+    // Highlight live A-A cut cross-section cap ring when sliced!
+    if (cutU < 0.995) {
+      const capOuter = [], capInner = [];
+      for (let j = 0; j <= 20; j++) {
+        const s = -1 + 2 * j / 20;
+        capOuter.push(project(hullPt(cutU, s, 0)));
+        capInner.push(project(hullPt(cutU, s, 8)));
+      }
+      ctx.beginPath();
+      ctx.moveTo(capOuter[0][0], capOuter[0][1]);
+      for (let i = 1; i < capOuter.length; i++) ctx.lineTo(capOuter[i][0], capOuter[i][1]);
+      for (let i = capInner.length - 1; i >= 0; i--) ctx.lineTo(capInner[i][0], capInner[i][1]);
+      ctx.closePath();
+      ctx.fillStyle = '#fef2f2';
+      ctx.fill();
+      drawHatch(capOuter.concat(capInner.slice().reverse()).map(p => [p[0], p[1]]), Math.PI / 4, 4.5, '#b91c1c', 0.9);
+      ctx.strokeStyle = '#b91c1c';
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
+
+    // Bold silhouette sheer & keel strokes in sketch / solid mode
+    if (mode === 'sketch' || mode === 'solid' || mode === 'section') {
+      const col = mode === 'sketch' ? '#1c1917' : '#0f172a';
+      const lw = mode === 'sketch' ? 2.1 : 1.4;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        for (let i = 0; i <= 32; i++) {
+          const u = Math.min(cutU, i / 32);
+          const p = project(hullPt(u, s, 0));
+          i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]);
+          if (i / 32 >= cutU) break;
+        }
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      for (let i = 0; i <= 32; i++) {
+        const u = Math.min(cutU, i / 32);
+        const p = project(hullPt(u, 0, 0));
+        i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]);
+        if (i / 32 >= cutU) break;
+      }
+      ctx.strokeStyle = col;
+      ctx.lineWidth = mode === 'sketch' ? 1.8 : 1.1;
+      ctx.stroke();
+    }
+
+    // Waterline subtle dashed reference ring
+    const wlPts = [];
+    for (let i = 0; i <= 24; i++) {
+      const u = i / 24;
+      if (u > cutU) break;
+      const hb = halfBeam(u);
+      wlPts.push(project([(u-0.5)*380, -hb - 22, 46]));
+    }
+    if (wlPts.length > 1) {
+      ctx.save();
+      ctx.setLineDash([8, 4, 2, 4]);
+      ctx.strokeStyle = mode === 'wire' ? 'rgba(56,189,248,0.5)' : 'rgba(3,105,161,0.55)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      wlPts.forEach((p, i) => i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    statsEl.textContent = `面片: ${list.length}/${quads.length} · 投影: ${ortho ? '正交' : '透视'} · 剖切: ${Math.round(cutU*100)}%`;
+  }
+
+  // Interaction: orbit & zoom
+  let dragging = false, lx = 0, ly = 0;
+  cv.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    yaw -= (e.clientX - lx) * 0.009;
+    pitch = Math.max(-1.45, Math.min(1.48, pitch + (e.clientY - ly) * 0.009));
+    lx = e.clientX; ly = e.clientY;
+    render();
+  });
+  cv.addEventListener('pointerup', () => dragging = false);
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoom = Math.max(0.45, Math.min(2.8, zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+    render();
+  }, { passive: false });
+  cv.addEventListener('dblclick', () => { yaw = -0.68; pitch = 0.40; zoom = 1.05; ortho = false; cutU = 1.0; cutRange.value = 100; cutVal.textContent = '100%（完整船体）'; render(); });
+
+  document.querySelectorAll('button[data-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('button[data-mode]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      mode = btn.dataset.mode;
+      if (mode === 'section') {
+        cutU = 0.50; cutRange.value = 50; cutVal.textContent = '50%（剖面 A—A）';
+        yaw = -0.52; pitch = 0.34;
+      } else if (cutU === 0.50 && btn.dataset.mode !== 'section') {
+        cutU = 1.0; cutRange.value = 100; cutVal.textContent = '100%（完整船体）';
+      }
+      render();
+    });
+  });
+
+  document.querySelectorAll('button[data-view]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('button[data-view]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const v = btn.dataset.view;
+      if (v === 'persp') { yaw = -0.68; pitch = 0.40; ortho = false; zoom = 1.05; }
+      if (v === 'iso')   { yaw = -0.785; pitch = 0.615; ortho = true; zoom = 1.05; }
+      if (v === 'front') { yaw = -Math.PI/2; pitch = 0.0; ortho = true; zoom = 1.15; }
+      if (v === 'top')   { yaw = -Math.PI/2; pitch = 1.48; ortho = true; zoom = 1.15; }
+      if (v === 'side')  { yaw = 0.0; pitch = 0.0; ortho = true; zoom = 1.4; }
+      if (v === 'stern') { yaw = Math.PI - 0.52; pitch = 0.42; ortho = false; zoom = 1.2; }
+      render();
+    });
+  });
+
+  cutRange.addEventListener('input', () => {
+    cutU = Number(cutRange.value) / 100;
+    cutVal.textContent = cutU >= 0.995 ? '100%（完整船体）' : `${cutRange.value}%（距尾 ${Math.round(cutU*380)} mm）`;
+    render();
+  });
+
+  window.addEventListener('resize', resize);
+  resize();
+})();
+</script>
+</body>
+</html>

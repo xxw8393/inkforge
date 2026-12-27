@@ -1,0 +1,38 @@
+{
+  "revision": 3,
+  "layers": ["default", "背景"],
+  "regions": [{"name":"背景区","min_x":200.000,"min_y":150.000,"max_x":700.000,"max_y":500.000}],
+  "parameters": {
+    "thickness": {"value": 12.000, "min": 0.100, "max": 500.000, "unit": "mm"}
+  },
+  "objects": [
+    {"id": 1, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": false, "source_strokes": [2], "explanation": "直线拟合 rms=0.429，正交吸附=true"},
+    {"id": 2, "kind": "rect", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": false, "source_strokes": [1], "explanation": "闭合四边、直角容差 12° 内，按首边平方化重建角点"},
+    {"id": 3, "kind": "semantic_instance", "layer": "default", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "用户自然语言意图：画一只兔子"},
+    {"id": 4, "kind": "semantic_instance", "layer": "default", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "用户自然语言意图：再画一只乌龟"},
+    {"id": 5, "kind": "triangle", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：山体轮廓（seed 确定性）"},
+    {"id": 6, "kind": "ellipse", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 7, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 8, "kind": "ellipse", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 9, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 10, "kind": "ellipse", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 11, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 12, "kind": "ellipse", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 13, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 14, "kind": "ellipse", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 15, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 16, "kind": "ellipse", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 17, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 18, "kind": "ellipse", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 19, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 20, "kind": "ellipse", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 21, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树干"},
+    {"id": 22, "kind": "ellipse", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树冠（seed 确定性）"},
+    {"id": 23, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "程序化局部生成：树干"}
+  ],
+  "audit": [
+    {"revision": 1, "request_id": "sketch-0", "action": "2 commands", "actor": "mcp-agent", "ok": true},
+    {"revision": 2, "request_id": "llm-refine-001", "action": "5 commands", "actor": "mcp-agent", "ok": true},
+    {"revision": 3, "request_id": "localgen-20261227-2", "action": "19 commands", "actor": "mcp-agent", "ok": true}
+  ]
+}

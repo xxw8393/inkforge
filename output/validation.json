@@ -1,0 +1,12 @@
+{
+  "cases": 80,
+  "recall": 1.0000,
+  "regularity": 1.0000,
+  "false_correction_rate": 0.0000,
+  "hot_path_p95_ms": 0.0425,
+  "gate_recall_ge_0.90": true,
+  "gate_regularity_ge_0.95": true,
+  "gate_false_le_0.10": true,
+  "gate_p95_le_16ms": true,
+  "PASS": true
+}

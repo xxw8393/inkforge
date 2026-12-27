@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="900.0000" height="560.0000" viewBox="0.0000 0.0000 900.0000 560.0000">
+  <!-- revision 1 | ops 20 -->
+  <defs>
+    <clipPath id="clip-1"><rect x="0.0000" y="0.0000" width="900.0000" height="560.0000"/></clipPath>
+    <linearGradient id="grad-1" gradientUnits="userSpaceOnUse" x1="0.0000" y1="0.0000" x2="0.0000" y2="560.0000">
+      <stop offset="0.0000" stop-color="#dbeafe" stop-opacity="1.0000"/>
+      <stop offset="0.5500" stop-color="#fef3c7" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#fde8c8" stop-opacity="1.0000"/>
+    </linearGradient>
+    <clipPath id="clip-2"><rect x="0.0000" y="400.0000" width="900.0000" height="160.0000"/></clipPath>
+    <radialGradient id="grad-2" gradientUnits="userSpaceOnUse" cx="450.0000" cy="480.0000" r="520.0000">
+      <stop offset="0.0000" stop-color="#a3a37a" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#6b7f4a" stop-opacity="1.0000"/>
+    </radialGradient>
+    <pattern id="pat-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#1e405a" fill-opacity="0.20"/>
+      <circle cx="2" cy="8" r="1.1" fill="#1e405a" fill-opacity="0.20"/>
+      <circle cx="2" cy="14" r="1.1" fill="#1e405a" fill-opacity="0.20"/>
+      <circle cx="8" cy="2" r="1.1" fill="#1e405a" fill-opacity="0.20"/>
+      <circle cx="8" cy="8" r="1.1" fill="#1e405a" fill-opacity="0.20"/>
+      <circle cx="8" cy="14" r="1.1" fill="#1e405a" fill-opacity="0.20"/>
+      <circle cx="14" cy="2" r="1.1" fill="#1e405a" fill-opacity="0.20"/>
+      <circle cx="14" cy="8" r="1.1" fill="#1e405a" fill-opacity="0.20"/>
+      <circle cx="14" cy="14" r="1.1" fill="#1e405a" fill-opacity="0.20"/>
+    </pattern>
+    <clipPath id="clip-3"><rect x="0.0000" y="0.0000" width="900.0000" height="560.0000"/></clipPath>
+    <filter id="flt-1" filterUnits="userSpaceOnUse" x="-1026.0000" y="144.0000" width="3052.0000" height="282.0000"><feDropShadow dx="0" dy="0" stdDeviation="5.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-3" gradientUnits="userSpaceOnUse" x1="0.0000" y1="140.0000" x2="0.0000" y2="420.0000">
+      <stop offset="0.0000" stop-color="#7ba7c9" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#3f6f96" stop-opacity="1.0000"/>
+    </linearGradient>
+    <pattern id="pat-hatch" width="16" height="16" patternUnits="userSpaceOnUse">
+      <line x1="-16" y1="0" x2="0" y2="16" stroke="#1e405a" stroke-opacity="0.22" stroke-width="1.4"/>
+      <line x1="-11" y1="0" x2="5" y2="16" stroke="#1e405a" stroke-opacity="0.22" stroke-width="1.4"/>
+      <line x1="-6" y1="0" x2="10" y2="16" stroke="#1e405a" stroke-opacity="0.22" stroke-width="1.4"/>
+      <line x1="-1" y1="0" x2="15" y2="16" stroke="#1e405a" stroke-opacity="0.22" stroke-width="1.4"/>
+      <line x1="4" y1="0" x2="20" y2="16" stroke="#1e405a" stroke-opacity="0.22" stroke-width="1.4"/>
+      <line x1="9" y1="0" x2="25" y2="16" stroke="#1e405a" stroke-opacity="0.22" stroke-width="1.4"/>
+      <line x1="14" y1="0" x2="30" y2="16" stroke="#1e405a" stroke-opacity="0.22" stroke-width="1.4"/>
+      <line x1="19" y1="0" x2="35" y2="16" stroke="#1e405a" stroke-opacity="0.22" stroke-width="1.4"/>
+      <line x1="24" y1="0" x2="40" y2="16" stroke="#1e405a" stroke-opacity="0.22" stroke-width="1.4"/>
+      <line x1="29" y1="0" x2="45" y2="16" stroke="#1e405a" stroke-opacity="0.22" stroke-width="1.4"/>
+    </pattern>
+    <filter id="flt-2" filterUnits="userSpaceOnUse" x="216.0000" y="212.6667" width="359.6667" height="233.8333"><feDropShadow dx="0" dy="0" stdDeviation="7.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-4" gradientUnits="userSpaceOnUse" x1="250.0000" y1="250.0000" x2="540.0000" y2="420.0000">
+      <stop offset="0.0000" stop-color="#b98d63" stop-opacity="1.0000"/>
+      <stop offset="0.5500" stop-color="#8a6a4a" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#5f4632" stop-opacity="1.0000"/>
+    </linearGradient>
+    <filter id="flt-3" filterUnits="userSpaceOnUse" x="479.0000" y="146.5000" width="162.0000" height="184.5000"><feDropShadow dx="0" dy="0" stdDeviation="5.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-5" gradientUnits="userSpaceOnUse" x1="500.0000" y1="170.0000" x2="600.0000" y2="330.0000">
+      <stop offset="0.0000" stop-color="#c3966c" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#7a5940" stop-opacity="1.0000"/>
+    </linearGradient>
+    <filter id="flt-4" filterUnits="userSpaceOnUse" x="573.0000" y="142.1667" width="139.8333" height="128.1666"><feDropShadow dx="0" dy="0" stdDeviation="4.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-6" gradientUnits="userSpaceOnUse" x1="590.0000" y1="160.0000" x2="690.0000" y2="240.0000">
+      <stop offset="0.0000" stop-color="#d1a97f" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#8a6a4a" stop-opacity="1.0000"/>
+    </linearGradient>
+    <filter id="flt-5" filterUnits="userSpaceOnUse" x="564.6667" y="37.0000" width="79.3333" height="165.0000"><feDropShadow dx="0" dy="0" stdDeviation="4.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-7" gradientUnits="userSpaceOnUse" x1="590.0000" y1="70.0000" x2="630.0000" y2="190.0000">
+      <stop offset="0.0000" stop-color="#c3966c" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#6b4d36" stop-opacity="1.0000"/>
+    </linearGradient>
+    <filter id="flt-6" filterUnits="userSpaceOnUse" x="613.0000" y="31.0000" width="89.0000" height="166.0000"><feDropShadow dx="0" dy="0" stdDeviation="4.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-8" gradientUnits="userSpaceOnUse" x1="640.0000" y1="60.0000" x2="680.0000" y2="190.0000">
+      <stop offset="0.0000" stop-color="#c3966c" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#6b4d36" stop-opacity="1.0000"/>
+    </linearGradient>
+    <filter id="flt-7" filterUnits="userSpaceOnUse" x="266.0000" y="382.0000" width="52.0000" height="136.0000"><feDropShadow dx="0" dy="0" stdDeviation="3.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-9" gradientUnits="userSpaceOnUse" x1="300.0000" y1="400.0000" x2="285.0000" y2="500.0000">
+      <stop offset="0.0000" stop-color="#8a6a4a" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#4a3626" stop-opacity="1.0000"/>
+    </linearGradient>
+    <filter id="flt-8" filterUnits="userSpaceOnUse" x="367.6667" y="387.0000" width="45.3333" height="131.0000"><feDropShadow dx="0" dy="0" stdDeviation="3.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-10" gradientUnits="userSpaceOnUse" x1="390.0000" y1="405.0000" x2="395.0000" y2="500.0000">
+      <stop offset="0.0000" stop-color="#8a6a4a" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#4a3626" stop-opacity="1.0000"/>
+    </linearGradient>
+    <filter id="flt-9" filterUnits="userSpaceOnUse" x="461.0000" y="377.0000" width="52.0000" height="141.0000"><feDropShadow dx="0" dy="0" stdDeviation="3.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-11" gradientUnits="userSpaceOnUse" x1="480.0000" y1="395.0000" x2="495.0000" y2="500.0000">
+      <stop offset="0.0000" stop-color="#8a6a4a" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#4a3626" stop-opacity="1.0000"/>
+    </linearGradient>
+    <filter id="flt-10" filterUnits="userSpaceOnUse" x="502.0000" y="357.0000" width="56.0000" height="156.0000"><feDropShadow dx="0" dy="0" stdDeviation="3.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-12" gradientUnits="userSpaceOnUse" x1="520.0000" y1="375.0000" x2="540.0000" y2="495.0000">
+      <stop offset="0.0000" stop-color="#8a6a4a" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#4a3626" stop-opacity="1.0000"/>
+    </linearGradient>
+    <filter id="flt-11" filterUnits="userSpaceOnUse" x="195.1667" y="284.0000" width="75.8333" height="127.0000"><feDropShadow dx="0" dy="0" stdDeviation="2.5000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <radialGradient id="grad-13" gradientUnits="userSpaceOnUse" cx="645.0000" cy="198.0000" r="10.0000">
+      <stop offset="0.0000" stop-color="#1c1917" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#4a3626" stop-opacity="1.0000"/>
+    </radialGradient>
+    <radialGradient id="grad-14" gradientUnits="userSpaceOnUse" cx="676.0000" cy="220.0000" r="6.0000">
+      <stop offset="0.0000" stop-color="#3d2c20" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#8a6a4a" stop-opacity="1.0000"/>
+    </radialGradient>
+    <linearGradient id="grad-15" gradientUnits="userSpaceOnUse" x1="320.0000" y1="260.0000" x2="470.0000" y2="300.0000">
+      <stop offset="0.0000" stop-color="#fff0d2" stop-opacity="0.5490"/>
+      <stop offset="1.0000" stop-color="#fff0d2" stop-opacity="0.0000"/>
+    </linearGradient>
+    <clipPath id="clip-4"><rect x="330.0000" y="245.0000" width="140.0000" height="85.0000"/></clipPath>
+    <filter id="flt-12" filterUnits="userSpaceOnUse" x="312.0000" y="237.0000" width="171.0000" height="96.0000"><feDropShadow dx="0" dy="0" stdDeviation="3.0000" flood-color="#0f172a" flood-opacity="0.28"/></filter>
+    <linearGradient id="grad-16" gradientUnits="userSpaceOnUse" x1="330.0000" y1="245.0000" x2="470.0000" y2="330.0000">
+      <stop offset="0.0000" stop-color="#b45309" stop-opacity="1.0000"/>
+      <stop offset="1.0000" stop-color="#7c2d12" stop-opacity="1.0000"/>
+    </linearGradient>
+  </defs>
+  <g inkscape:groupmode="layer" id="layer-bg" data-layer="bg" data-role="Background">
+    <g clip-path="url(#clip-1)">
+      <polygon points="0.0000,0.0000 900.0000,0.0000 900.0000,560.0000 0.0000,560.0000" fill="url(#grad-1)" stroke="none" data-id="1" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 无损视口裁剪背景层"/>
+    </g>
+    <g style="mix-blend-mode:multiply">
+      <g clip-path="url(#clip-2)">
+        <polygon points="0.0000,400.0000 900.0000,400.0000 900.0000,560.0000 0.0000,560.0000" fill="url(#grad-2)" stroke="none" data-id="2" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 无损视口裁剪背景层"/>
+        <polygon points="0.0000,400.0000 900.0000,400.0000 900.0000,560.0000 0.0000,560.0000" fill="url(#pat-dots)" stroke="none" data-id="2" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 无损视口裁剪背景层"/>
+      </g>
+    </g>
+    <g style="mix-blend-mode:multiply">
+      <g clip-path="url(#clip-3)" filter="url(#flt-1)">
+        <polyline points="-1000.0000,400.0000 -400.0000,330.0000 160.0000,210.0000 300.0000,340.0000 470.0000,170.0000 650.0000,330.0000 900.0000,230.0000 1200.0000,300.0000 2000.0000,400.0000 -1000.0000,400.0000" fill="url(#grad-3)" stroke="none" data-id="3" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+        <polyline points="-1000.0000,400.0000 -400.0000,330.0000 160.0000,210.0000 300.0000,340.0000 470.0000,170.0000 650.0000,330.0000 900.0000,230.0000 1200.0000,300.0000 2000.0000,400.0000 -1000.0000,400.0000" fill="url(#pat-hatch)" stroke="none" data-id="3" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+        <polyline points="-1000.0000,400.0000 -400.0000,330.0000 160.0000,210.0000 300.0000,340.0000 470.0000,170.0000 650.0000,330.0000 900.0000,230.0000 1200.0000,300.0000 2000.0000,400.0000 -1000.0000,400.0000" fill="none" stroke="#334155" stroke-width="1.0000" stroke-linejoin="round" stroke-linecap="round" data-id="3" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+      </g>
+    </g>
+  </g>
+  <g inkscape:groupmode="layer" id="layer-main" data-layer="main" data-role="Foreground">
+    <g filter="url(#flt-2)">
+      <path d="M 250.0000 300.0000 C 258.3333 292.5000 270.0000 263.3333 300.0000 255.0000 C 330.0000 246.6667 395.0000 246.6667 430.0000 250.0000 C 465.0000 253.3333 491.6667 263.3333 510.0000 275.0000 C 528.3333 286.6667 538.3333 300.8333 540.0000 320.0000 C 541.6667 339.1667 538.3333 375.0000 520.0000 390.0000 C 501.6667 405.0000 465.0000 407.5000 430.0000 410.0000 C 395.0000 412.5000 339.1667 411.6667 310.0000 405.0000 C 280.8333 398.3333 264.1667 375.8333 255.0000 370.0000 Z" fill="url(#grad-4)" stroke="#4a3626" stroke-width="2.0000" stroke-linejoin="round" stroke-linecap="round" data-id="4" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <g filter="url(#flt-3)">
+      <path d="M 505.0000 290.0000 C 509.1667 280.0000 520.0000 247.5000 530.0000 230.0000 C 540.0000 212.5000 553.3333 194.1667 565.0000 185.0000 C 576.6667 175.8333 591.6667 172.5000 600.0000 175.0000 C 608.3333 177.5000 615.0000 185.8333 615.0000 200.0000 C 615.0000 214.1667 608.3333 242.5000 600.0000 260.0000 C 591.6667 277.5000 570.8333 297.5000 565.0000 305.0000 Z" fill="url(#grad-5)" stroke="#4a3626" stroke-width="2.0000" stroke-linejoin="round" stroke-linecap="round" data-id="5" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <g filter="url(#flt-4)">
+      <path d="M 595.0000 180.0000 C 600.8333 177.5000 616.6667 165.8333 630.0000 165.0000 C 643.3333 164.1667 665.0000 168.3333 675.0000 175.0000 C 685.0000 181.6667 689.1667 194.1667 690.0000 205.0000 C 690.8333 215.8333 690.0000 233.3333 680.0000 240.0000 C 670.0000 246.6667 643.3333 248.3333 630.0000 245.0000 C 616.6667 241.6667 605.0000 224.1667 600.0000 220.0000 Z" fill="url(#grad-6)" stroke="#4a3626" stroke-width="2.0000" stroke-linejoin="round" stroke-linecap="round" data-id="6" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <g filter="url(#flt-5)">
+      <path d="M 600.0000 180.0000 C 598.0000 170.0000 589.3333 139.0000 588.0000 120.0000 C 586.6667 101.0000 588.0000 73.0000 592.0000 66.0000 C 596.0000 59.0000 607.0000 60.6667 612.0000 78.0000 C 617.0000 95.3333 620.3333 154.6667 622.0000 170.0000 Z" fill="url(#grad-7)" stroke="#4a3626" stroke-width="2.0000" stroke-linejoin="round" stroke-linecap="round" data-id="7" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <g filter="url(#flt-6)">
+      <path d="M 635.0000 175.0000 C 636.6667 164.1667 640.8333 129.5000 645.0000 110.0000 C 649.1667 90.5000 654.5000 63.0000 660.0000 58.0000 C 665.5000 53.0000 676.0000 60.5000 678.0000 80.0000 C 680.0000 99.5000 673.0000 159.1667 672.0000 175.0000 Z" fill="url(#grad-8)" stroke="#4a3626" stroke-width="2.0000" stroke-linejoin="round" stroke-linecap="round" data-id="8" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <g filter="url(#flt-7)">
+      <path d="M 300.0000 400.0000 C 297.7500 408.3333 289.0000 433.3333 286.5000 450.0000 C 284.0000 466.6667 285.2500 491.6667 285.0000 500.0000" fill="url(#grad-9)" stroke="#5f4632" stroke-width="11.0000" stroke-linejoin="round" stroke-linecap="round" data-id="9" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <g filter="url(#flt-8)">
+      <path d="M 390.0000 405.0000 C 389.4167 412.9167 385.6667 436.6667 386.5000 452.5000 C 387.3333 468.3333 393.5833 492.0833 395.0000 500.0000" fill="url(#grad-10)" stroke="#5f4632" stroke-width="11.0000" stroke-linejoin="round" stroke-linecap="round" data-id="10" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <g filter="url(#flt-9)">
+      <path d="M 480.0000 395.0000 C 480.2500 403.7500 479.0000 430.0000 481.5000 447.5000 C 484.0000 465.0000 492.7500 491.2500 495.0000 500.0000" fill="url(#grad-11)" stroke="#5f4632" stroke-width="11.0000" stroke-linejoin="round" stroke-linecap="round" data-id="11" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <g filter="url(#flt-10)">
+      <path d="M 520.0000 375.0000 C 520.6667 385.0000 520.6667 415.0000 524.0000 435.0000 C 527.3333 455.0000 537.3333 485.0000 540.0000 495.0000" fill="url(#grad-12)" stroke="#5f4632" stroke-width="11.0000" stroke-linejoin="round" stroke-linecap="round" data-id="12" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <g filter="url(#flt-11)">
+      <path d="M 255.0000 300.0000 C 249.1667 303.3333 227.1667 309.1667 220.0000 320.0000 C 212.8333 330.8333 211.1667 352.5000 212.0000 365.0000 C 212.8333 377.5000 222.8333 390.0000 225.0000 395.0000" fill="none" stroke="#4a3626" stroke-width="8.0000" stroke-linejoin="round" stroke-linecap="round" data-id="13" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <path d="M 510.0000 262.0000 C 512.5000 258.3333 520.0000 245.0000 525.0000 240.0000 C 530.0000 235.0000 534.5000 236.1667 540.0000 232.0000 C 545.5000 227.8333 552.1667 219.5000 558.0000 215.0000 C 563.8333 210.5000 572.1667 206.6667 575.0000 205.0000" fill="none" stroke="#3d2c20" stroke-width="3.0000" stroke-linejoin="round" stroke-linecap="round" data-id="14" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    <ellipse cx="645.0000" cy="198.0000" rx="8.0000" ry="8.0000" transform="rotate(0.0000 645.0000 198.0000)" fill="url(#grad-13)" stroke="none" data-id="15" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    <ellipse cx="676.0000" cy="220.0000" rx="6.0000" ry="5.0000" transform="rotate(0.0000 676.0000 220.0000)" fill="url(#grad-14)" stroke="none" data-id="16" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    <g style="mix-blend-mode:screen">
+      <path d="M 310.0000 285.0000 C 318.3333 281.6667 341.6667 267.8333 360.0000 265.0000 C 378.3333 262.1667 401.6667 264.6667 420.0000 268.0000 C 438.3333 271.3333 461.6667 282.1667 470.0000 285.0000" fill="url(#grad-15)" stroke="none" data-id="17" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+    <g clip-path="url(#clip-4)" filter="url(#flt-12)">
+      <polyline points="340.0000,255.0000 455.0000,255.0000 465.0000,315.0000 330.0000,315.0000 340.0000,255.0000" fill="url(#grad-16)" stroke="#5b2c0e" stroke-width="1.6000" stroke-linejoin="round" stroke-linecap="round" data-id="18" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）"/>
+    </g>
+  </g>
+  <g inkscape:groupmode="layer" id="layer-annot" data-layer="annot" data-role="Annotation">
+    <text x="24.0000" y="44.0000" font-size="20.0000" font-family="Noto Sans CJK SC, sans-serif" fill="#0f172a" data-id="19" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）" data-label="Canvas 2D 能力演示 · 贝塞尔 / 渐变 / 图案 / 裁剪 / 合成 / 阴影">Canvas 2D 能力演示 · 贝塞尔 / 渐变 / 图案 / 裁剪 / 合成 / 阴影</text>
+    <text x="24.0000" y="528.0000" font-size="15.0000" font-family="Noto Sans CJK SC, sans-serif" fill="#0f172a" data-id="20" data-origin="UserSpecified" data-confidence="1.00" data-revision="1" data-explanation="IR 直通（零降级）" data-label="同一份 DisplayList IR 可导出 · 像素不是交付物">同一份 DisplayList IR 可导出 · 像素不是交付物</text>
+  </g>
+</svg>

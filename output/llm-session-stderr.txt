@@ -1,0 +1,2 @@
+inkforge MCP stdio 服务已启动（工具：inkforge_inspect, inkforge_apply, inkforge_sketch, inkforge_generate, inkforge_measure, inkforge_deliver, inkforge_undo, inkforge_export）
+冷路径升级=false
