@@ -483,7 +483,7 @@ fn main() -> Result<(), String> {
             Ok(())
         },
         _ => {
-            println!("inkforge 0.4.0 — 可控 AI 辅助绘制内核\n\
+            println!("inkforge {} — 可控 AI 辅助绘制内核\n\
                       零模型热路径 + 可降级 Provider + 证据/约束/3D + 精确实体交付 + MCP + 可插拔渲染\n\
                       渲染后端：{}（--features skia 开高质量后端）\n\n\
                       用法:\n  inkforge canvas      生成自包含 HTML 手绘画布\n  \
@@ -500,8 +500,10 @@ fn main() -> Result<(), String> {
                       inkforge motifs [NAME]  模板库摘要 / 单个模板 JSON\n  \
                       inkforge vectorize PNG NAME  参考图矢量化为新模板（需 skia）\n  \
                       inkforge preview LABEL... [--true-scale]  模板并排预览（如 \"毛驴(pose=head_down)\"；--true-scale 按标称身高同比例）\n  \
-                      inkforge bake [--out DIR]  预置模板烘焙成品：独立 JSON + 缩略图 + 同比例总览（默认 motifs/成品/）
-                        inkforge displaylist FILE  画布导出的 DisplayList IR → 命令批次（含降级报告）", render::active_backend_name());
+                      inkforge bake [--out DIR]  预置模板烘焙成品：独立 JSON + 缩略图 + 同比例总览（默认 motifs/成品/）\n  \
+                      inkforge hull [NAME]  水密放样船壳 → STEP / STL / OBJ + orbit 视图（默认 lifeboat_hull_loft）\n  \
+                      inkforge displaylist FILE  画布导出的 DisplayList IR → 命令批次（含降级报告）",
+                env!("CARGO_PKG_VERSION"), render::active_backend_name());
             Ok(())
         }
     };

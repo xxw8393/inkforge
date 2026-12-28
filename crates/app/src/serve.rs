@@ -402,6 +402,11 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
     }
 }
 
+fn initialize(id: &str) -> String {
+    format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{{\"tools\":{{}}}},\"serverInfo\":{{\"name\":\"inkforge\",\"version\":\"{}\"}}}}}}",
+        id, env!("CARGO_PKG_VERSION"))
+}
+
 pub fn run() -> Result<(), String> {
     let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "mcp-agent".into() }, last_downgrade: 0, motif_dir: crate::library::save_dir() };
     eprintln!("inkforge MCP stdio 服务已启动（工具：{}）", TOOLS.join(", "));
@@ -416,12 +421,7 @@ pub fn run() -> Result<(), String> {
             .unwrap_or_else(|| "null".into());
         let method = j.get("method").and_then(|x| x.str()).unwrap_or("");
         let out = match method {
-            "initialize" => {
-                let mut s = String::from("{\"jsonrpc\":\"2.0\",\"id\":");
-                s.push_str(&id);
-                s.push_str(",\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"inkforge\",\"version\":\"0.4.0\"}}}");
-                s
-            }
+            "initialize" => initialize(&id),
             "tools/list" => result(&id, &tool_desc()),
             "tools/call" => {
                 let name = j.get("params").and_then(|p| p.get("name")).and_then(|x| x.str()).unwrap_or("");
@@ -449,6 +449,12 @@ mod tests {
         assert!(parse(&d).is_ok());
         assert!(d.contains("inkforge_apply"));
         assert!(d.contains("inkforge_deliver"));
+    }
+    #[test]
+    fn initialize_reports_the_cargo_version() {
+        let j = parse(&initialize("1")).unwrap();
+        let v = j.get("result").and_then(|r| r.get("serverInfo")).and_then(|s| s.get("version")).and_then(|x| x.str()).map(String::from);
+        assert_eq!(v.as_deref(), Some(env!("CARGO_PKG_VERSION")));
     }
     #[test]
     fn responses_are_valid_json() {
