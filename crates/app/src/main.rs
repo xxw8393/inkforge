@@ -313,7 +313,7 @@ fn run_batch(path: &str) -> Result<(), String> {
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
-    let out_owned = std::env::var("INKFORGE_OUT").unwrap_or_else(|_| "/data/workspace/inkforge/output".into());
+    let out_owned = std::env::var("INKFORGE_OUT").unwrap_or_else(|_| "output".into());
     let out = out_owned.as_str();
     let r: Result<(), String> = match args.get(1).map(|s| s.as_str()) {
         Some("demo") => demo(out).map(|_| ()),
@@ -322,6 +322,18 @@ fn main() -> Result<(), String> {
         Some("deliver") => flow::run(out),
         Some("repl") => repl::run(out),
         Some("serve") => serve::run(),
+        Some("prompt") => {
+            let kind = args.get(2).map(|s| s.as_str()).unwrap_or("manifest");
+            if kind == "manifest" {
+                println!("{}", providers::prompts::prompt_manifest_json());
+                Ok(())
+            } else if let Some(text) = providers::prompts::get_prompt(kind) {
+                println!("{}", text);
+                Ok(())
+            } else {
+                Err(format!("用法: inkforge prompt [manifest|plan|critique|repair]（未知: {}）", kind))
+            }
+        }
         Some("gesture") => match args.get(2) {
             Some(p) => {
                 let text = std::fs::read_to_string(p).map_err(|e| e.to_string())?;

@@ -15,11 +15,11 @@ use providers::{state_summary_ex, LlmProvider};
 use std::io::{self, BufRead, Write};
 
 fn out_dir() -> String {
-    std::env::var("INKFORGE_OUT").unwrap_or_else(|_| "/data/workspace/inkforge/output".into())
+    std::env::var("INKFORGE_OUT").unwrap_or_else(|_| "output".into())
 }
 
 const TOOLS: &[&str] = &[
-    "inkforge_inspect", "inkforge_apply", "inkforge_sketch", "inkforge_recognize", "inkforge_generate",
+    "inkforge_inspect", "inkforge_prompt", "inkforge_apply", "inkforge_sketch", "inkforge_recognize", "inkforge_generate",
     "inkforge_displaylist", "inkforge_measure", "inkforge_csg", "inkforge_hull", "inkforge_render", "inkforge_effect", "inkforge_sphere", "inkforge_verify", "inkforge_deliver", "inkforge_undo", "inkforge_export",
 ];
 
@@ -323,6 +323,17 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
             std::fs::write(format!("{}/{}-scene.json", out, name), &scene).map_err(|e| e.to_string())?;
             Ok(format!("{{\"ok\":true,\"status\":\"{:?}\",\"step_faces\":{},\"step_bytes\":{},\"volume\":{:.2},\"relative_error\":{:.2e},\"files\":[\"{}.step\",\"{}-drawing.svg\",\"{}-scene.json\"]}}",
                 v.status, v.faces, step_text.len(), v.readback_volume, v.relative_error, name, name, name))
+        }
+        "inkforge_prompt" => {
+            let kind = args.and_then(|a| a.get("kind")).and_then(|x| x.str()).unwrap_or("manifest");
+            if kind == "manifest" {
+                Ok(providers::prompts::prompt_manifest_json())
+            } else if let Some(text) = providers::prompts::get_prompt(kind) {
+                Ok(format!("{{\"version\":{},\"kind\":{},\"prompt\":{}}}",
+                    quote(providers::prompts::PROMPT_VERSION), quote(kind), quote(text)))
+            } else {
+                Err(format!("未知 prompt 类型: {}（可选 manifest/plan/critique/repair）", kind))
+            }
         }
         "inkforge_undo" => Ok(format!("{{\"ok\":{},\"revision\":{}}}", c.doc.undo(), c.doc.revision)),
         "inkforge_export" => {

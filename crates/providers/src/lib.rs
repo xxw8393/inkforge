@@ -5,6 +5,7 @@
 pub mod critic;
 pub mod http;
 pub mod localgen;
+pub mod prompts;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProviderError { Unavailable, Timeout, BadOutput(String) }

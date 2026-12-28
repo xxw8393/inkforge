@@ -99,7 +99,8 @@ pub fn run(out: &str) -> Result<(), String> {
     }
 
     // ---------- 外部 provider 批次回归 ----------
-    let sample = std::fs::read_to_string("/data/workspace/inkforge/examples/provider-batch.json").unwrap_or_default();
+    let sample = std::fs::read_to_string("examples/provider-batch.json")
+        .unwrap_or_else(|_| include_str!("../../../examples/provider-batch.json").to_string());
     if !sample.is_empty() {
         let b = Batch::from_json(&sample).ok();
         writeln!(rep, "[回归] 外部 provider 命令批次可解析={}", b.is_some()).unwrap();
