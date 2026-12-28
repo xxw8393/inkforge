@@ -1,0 +1,10 @@
+{"name":"受力箭头",
+ "match":["受力","箭头","力","向量","force","vector","arrow"],
+ "fit":"stretch",
+ "class":"diagram",
+ "faces":"front",
+ "palette":{"primary":"#dc2626","secondary":"#fee2e2","skin":"#d9a066","hair":"#3b2a20","accent":"#dc2626","metal":"#94a3b8","dark":"#0f172a","line":"#991b1b"},
+ "parts":[
+  {"ellipse":[0.12,0.5,0.04,0.04],"style":"softfill","slot":"origin"},
+  {"line":[[0.12,0.5],[0.84,0.5]],"style":"outline","slot":"shaft"},
+  {"polygon":[[0.94,0.5],[0.78,0.36],[0.82,0.5],[0.78,0.64]],"style":"softfill","slot":"head"}]}

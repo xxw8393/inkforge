@@ -21,4 +21,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
     ("sphere_cap.json", include_str!("../assets/sphere_cap.json")),
     ("mountain.json", include_str!("../assets/mountain.json")),
     ("person.json", include_str!("../assets/person.json")),
+    ("bolt_hex.json", include_str!("../assets/bolt_hex.json")),
+    ("flange.json", include_str!("../assets/flange.json")),
+    ("gear.json", include_str!("../assets/gear.json")),
+    ("axes.json", include_str!("../assets/axes.json")),
+    ("force_arrow.json", include_str!("../assets/force_arrow.json")),
+    ("prism.json", include_str!("../assets/prism.json")),
 ];

@@ -1,0 +1,14 @@
+{"name":"三棱镜",
+ "match":["三棱镜","棱镜","折射","prism"],
+ "fit":"contain",
+ "class":"diagram",
+ "faces":"front",
+ "palette":{"primary":"#0284c7","secondary":"#e0f2fe","skin":"#d9a066","hair":"#3b2a20","accent":"#ef4444","metal":"#94a3b8","dark":"#0f172a","line":"#0f172a"},
+ "parts":[
+  {"polygon":[[0.5,0.12],[0.18,0.84],[0.82,0.84]],"style":"outline","slot":"body"},
+  {"line":[[0.04,0.60],[0.31,0.54]],"style":"outline","slot":"incident_ray"},
+  {"line":[[0.31,0.54],[0.66,0.50]],"style":"dashed","slot":"internal_ray"},
+  {"line":[[0.66,0.50],[0.96,0.62]],"style":"outline","slot":"emergent_red"},
+  {"line":[[0.66,0.50],[0.96,0.70]],"style":"stroke","slot":"emergent_violet"},
+  {"line":[[0.22,0.44],[0.40,0.64]],"style":"dashed","slot":"normal_in"},
+  {"line":[[0.58,0.40],[0.76,0.60]],"style":"dashed","slot":"normal_out"}]}

@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn builtin_templates_are_data_and_unknown_labels_are_placeholders() {
-        assert_eq!(assets::BUILTIN.len(), 20);
+        assert_eq!(assets::BUILTIN.len(), 26);
         for (file, text) in assets::BUILTIN {
             let d = MotifDef::from_json(text).unwrap_or_else(|e| panic!("{}: {}", file, e));
             assert_eq!(MotifDef::from_json(&d.to_json()).unwrap(), d, "{} 往返无损", file);

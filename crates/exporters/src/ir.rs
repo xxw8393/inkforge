@@ -639,47 +639,69 @@ pub fn svg_from_ir(ops: &[DisplayOp], vp: BBox, include_text: bool) -> String {
     s
 }
 
-/// 从 `DisplayOp` 指令流导出简易 DXF（R12），不再单独读 Document。
+/// 从 `DisplayOp` 指令流导出工程 DXF（R12）：
+/// 支持 `LTYPE` 表（CONTINUOUS / DASHED / CENTER）、原生 `CIRCLE`、`TEXT` 及线型映射。
 pub fn dxf_from_ir(ops: &[DisplayOp]) -> String {
     let mut s = String::new();
     let mut out = |code: i32, val: &str| { writeln!(s, "{}\n{}", code, val).unwrap(); };
     let mut layers: Vec<String> = Vec::new();
     for op in ops {
-        if !op.is_text() && !layers.contains(&op.layer) { layers.push(op.layer.clone()); }
+        if !layers.contains(&op.layer) { layers.push(op.layer.clone()); }
     }
     out(0, "SECTION"); out(2, "HEADER"); out(9, "$ACADVER"); out(1, "AC1009"); out(0, "ENDSEC");
     out(0, "SECTION"); out(2, "TABLES");
+    // 线型表
+    out(0, "TABLE"); out(2, "LTYPE"); out(70, "3");
+    out(0, "LTYPE"); out(2, "CONTINUOUS"); out(70, "0"); out(3, "Solid line"); out(72, "65"); out(73, "0"); out(40, "0.0");
+    out(0, "LTYPE"); out(2, "DASHED"); out(70, "0"); out(3, "Dashed __ __"); out(72, "65"); out(73, "2"); out(40, "8.0"); out(49, "5.0"); out(49, "-3.0");
+    out(0, "LTYPE"); out(2, "CENTER"); out(70, "0"); out(3, "Center ____ _ ____"); out(72, "65"); out(73, "4"); out(40, "18.0"); out(49, "10.0"); out(49, "-3.0"); out(49, "2.0"); out(49, "-3.0");
+    out(0, "ENDTAB");
+    // 图层表
     out(0, "TABLE"); out(2, "LAYER"); out(70, &layers.len().to_string());
     for l in &layers { out(0, "LAYER"); out(2, l); out(70, "0"); out(62, "7"); out(6, "CONTINUOUS"); }
     out(0, "ENDTAB"); out(0, "ENDSEC");
     out(0, "SECTION"); out(2, "ENTITIES");
-    let mut emit_line = |layer: &str, a: (f64, f64), b: (f64, f64)| {
-        out(0, "LINE"); out(8, layer);
-        out(10, &f(a.0)); out(20, &f(a.1)); out(30, "0.0");
-        out(11, &f(b.0)); out(21, &f(b.1)); out(31, "0.0");
+    let lt_of = |dash: &[f64]| -> &'static str {
+        if dash.len() >= 4 { "CENTER" }
+        else if !dash.is_empty() { "DASHED" }
+        else { "CONTINUOUS" }
+    };
+    let f_val = |v: f64| format!("{v:.3}");
+    let emit_line = |s: &mut String, layer: &str, lt: &str, a: (f64, f64), b: (f64, f64)| {
+        let mut o = |code: u32, v: &str| { s.push_str(&format!("{code}\n{v}\n")); };
+        o(0, "LINE"); o(8, layer); o(6, lt);
+        o(10, &f_val(a.0)); o(20, &f_val(a.1)); o(30, "0.0");
+        o(11, &f_val(b.0)); o(21, &f_val(b.1)); o(31, "0.0");
     };
     for op in ops {
+        let lt = lt_of(&op.paint.stroke_dash);
         match &op.shape {
-            IrShape::Line { from, to } => emit_line(&op.layer, *from, *to),
+            IrShape::Line { from, to } => emit_line(&mut s, &op.layer, lt, *from, *to),
             IrShape::Poly { points } => {
-                for w in points.windows(2) { emit_line(&op.layer, w[0], w[1]); }
+                for w in points.windows(2) { emit_line(&mut s, &op.layer, lt, w[0], w[1]); }
             }
             IrShape::Polygon { points } => {
                 if points.len() >= 2 {
-                    for w in points.windows(2) { emit_line(&op.layer, w[0], w[1]); }
-                    emit_line(&op.layer, points[points.len() - 1], points[0]);
+                    for w in points.windows(2) { emit_line(&mut s, &op.layer, lt, w[0], w[1]); }
+                    emit_line(&mut s, &op.layer, lt, points[points.len() - 1], points[0]);
                 }
             }
             IrShape::Ellipse { cx, cy, rx, ry, rot } => {
-                let (co, si) = (rot.cos(), rot.sin());
-                let pt = |a: f64| {
-                    let (u, v) = (rx * a.cos(), ry * a.sin());
-                    (cx + u * co - v * si, cy + u * si + v * co)
-                };
-                for i in 0..64 {
-                    emit_line(&op.layer,
-                        pt(i as f64 / 64.0 * std::f64::consts::TAU),
-                        pt((i + 1) as f64 / 64.0 * std::f64::consts::TAU));
+                if (rx - ry).abs() < 1e-3 && *rx > 1e-3 {
+                    // 原生 DXF CIRCLE
+                    s.push_str(&format!("0\nCIRCLE\n8\n{}\n6\n{lt}\n10\n{}\n20\n{}\n30\n0.0\n40\n{}\n",
+                        op.layer, f_val(*cx), f_val(*cy), f_val(*rx)));
+                } else {
+                    let (co, si) = (rot.cos(), rot.sin());
+                    let pt = |a: f64| {
+                        let (u, v) = (rx * a.cos(), ry * a.sin());
+                        (cx + u * co - v * si, cy + u * si + v * co)
+                    };
+                    for i in 0..64 {
+                        emit_line(&mut s, &op.layer, lt,
+                            pt(i as f64 / 64.0 * std::f64::consts::TAU),
+                            pt((i + 1) as f64 / 64.0 * std::f64::consts::TAU));
+                    }
                 }
             }
             IrShape::Cubic { d, closed } => {
@@ -690,12 +712,15 @@ pub fn dxf_from_ir(ops: &[DisplayOp]) -> String {
                         segs.push((last.1, first.0));
                     }
                 }
-                for (a, b) in segs { emit_line(&op.layer, a, b); }
+                for (a, b) in segs { emit_line(&mut s, &op.layer, lt, a, b); }
             }
-            IrShape::Text { .. } => {}
+            IrShape::Text { content, x, y, size, .. } => {
+                s.push_str(&format!("0\nTEXT\n8\n{}\n10\n{}\n20\n{}\n30\n0.0\n40\n{}\n1\n{content}\n",
+                    op.layer, f_val(*x), f_val(*y), f_val(*size)));
+            }
         }
     }
-    out(0, "ENDSEC"); out(0, "EOF");
+    s.push_str("0\nENDSEC\n0\nEOF\n");
     s
 }
 

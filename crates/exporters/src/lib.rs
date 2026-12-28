@@ -6,6 +6,7 @@ pub mod drawing;
 pub mod gates;
 pub mod ir;
 pub mod layout;
+pub mod style;
 
 pub use ir::{theme_color, Theme};
 
