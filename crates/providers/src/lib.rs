@@ -6,6 +6,7 @@ pub mod critic;
 pub mod http;
 pub mod localgen;
 pub mod prompts;
+pub mod schema;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProviderError { Unavailable, Timeout, BadOutput(String) }
@@ -139,6 +140,53 @@ pub fn state_summary_ex(revision: u64, layers: &[String], labels: &[(u64, String
     format!("{};regions=[{}]", state_summary(revision, layers, labels),
             regions.iter().map(|(n, (a, b, c, d))| format!("{}:{},{},{},{}", n, a, b, c, d))
                 .collect::<Vec<_>>().join(";"))
+}
+
+/// 按用户意图从模板库召回最相关的 top-N 模板（含标称身高、可用姿态与主要槽位），
+/// 注入 `state_summary` 以放大本地小模型的模板记忆与一次通过率。
+pub fn recall_motifs(intent: &str, max_items: usize) -> Vec<String> {
+    let mut names = motifs::mentioned(intent);
+    names.truncate(max_items);
+    let lib = motifs::library();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let s = lib.iter().find(|item| item.name == name)?;
+            let mut tags = Vec::new();
+            if let Some(h) = motifs::height_of(&name) {
+                tags.push(format!("h={}m", h));
+            }
+            if !s.poses.is_empty() {
+                tags.push(format!("poses={}", s.poses.join("/")));
+            }
+            if !s.slots.is_empty() {
+                let top_slots: Vec<&str> = s.slots.iter().take(6).map(|x| x.as_str()).collect();
+                tags.push(format!("slots={}", top_slots.join("/")));
+            }
+            if tags.is_empty() {
+                Some(s.name.clone())
+            } else {
+                Some(format!("{}({})", s.name, tags.join(",")))
+            }
+        })
+        .collect()
+}
+
+/// 带模板召回的场景摘要：优先把意图命中的模板规格喂给模型，避免模型瞎编模板名或槽位。
+pub fn state_summary_with_recall(
+    revision: u64,
+    layers: &[String],
+    labels: &[(u64, String)],
+    regions: &[(String, (f64, f64, f64, f64))],
+    intent: &str,
+) -> String {
+    let base = state_summary_ex(revision, layers, labels, regions);
+    let recalled = recall_motifs(intent, 5);
+    if recalled.is_empty() {
+        base
+    } else {
+        format!("{};recalled_motifs=[{}]", base, recalled.join(";"))
+    }
 }
 
 #[cfg(test)]

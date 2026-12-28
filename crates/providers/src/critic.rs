@@ -52,7 +52,8 @@ pub fn run_loop<P: LlmProvider>(
             Err(e) => {
                 report.rejections.push(e.clone());
                 report.rejected_programs.push(program.clone());
-                hint = format!("批次被契约拒绝：{}", e);
+                let patch = error_to_patch(&e);
+                hint = format!("批次被契约拒绝：{}；可执行修复：{}", e, patch);
                 continue;
             }
         };
@@ -93,6 +94,47 @@ impl LlmProvider for LocalCritic {
         }
         let worst = Some(field("worst")).filter(|s| !s.is_empty()).unwrap_or("未知");
         Ok(format!("误差仍偏高，优先修正最差网格单元 {} 附近的构图，保持其余对象锁定", worst))
+    }
+}
+
+/// Error-to-Patch：将契约拒绝原因或 HardGate 失败项翻译成小模型可直接执行的最小补丁建议。
+pub fn error_to_patch(err: &str) -> String {
+    let mut patches: Vec<&'static str> = Vec::new();
+    let e = err.to_ascii_lowercase();
+    if e.contains("stalerevision") || e.contains("revision") {
+        patches.push("将顶层 revision 改为 state 摘要里的当前值后重发");
+    }
+    if e.contains("toomanycommands") {
+        patches.push("把 commands 拆成每批 ≤ 80 条按顺序分批提交");
+    }
+    if e.contains("relationbroken") || e.contains("conflict") {
+        patches.push("改用 relayout 传入新关系重算，或先用 relation delete 删除冲突 tag；勿用 transform 硬挪");
+    }
+    if e.contains("layer") && (e.contains("not found") || e.contains("不存在") || e.contains("default")) {
+        patches.push("先发 layer add 声明显式图层（role=foreground/background/annotation），不要写入 default");
+    }
+    if e.contains("wcag") {
+        patches.push("将文字 fill 改为深色 #0f172a 或在 annotation 层增加高对比衬底框");
+    }
+    if e.contains("text_collision") {
+        patches.push("调整冲突文字位置或加大 compose 的 min_gap，避免重叠");
+    }
+    if e.contains("duplicate_iou") {
+        patches.push("不要叠画同类对象；改用 override_slot 替换槽位或 replace_region 清空区域");
+    }
+    if e.contains("seed_leak") {
+        patches.push("将参考草稿移到 role=seed 或 role=guide 图层");
+    }
+    if e.contains("aspect_distortion") {
+        patches.push("删除等比模板上的显式 aspect，改用 true_scale 且只约束 h 或 w");
+    }
+    if e.contains("downgrade") {
+        patches.push("将折线近似与非标样式替换为 cubic_path 与显式 paint 字段");
+    }
+    if patches.is_empty() {
+        "按报错字段修正最小 JSON 补丁，不要重写已锁定的无关对象".into()
+    } else {
+        patches.join("；")
     }
 }
 
@@ -153,5 +195,14 @@ mod tests {
             |p| { seen.borrow_mut().push(p.to_string()); Err("StaleRevision".into()) }, || {}, 2, 0.0);
         assert_eq!(r.rejections, vec!["StaleRevision".to_string(); 2]);
         assert!(seen.borrow()[1].contains("批次被契约拒绝：StaleRevision"), "拒绝原因回灌下一轮意图");
+        assert!(seen.borrow()[1].contains("可执行修复："), "应附带 Error-to-Patch 修复建议");
+    }
+    #[test]
+    fn error_to_patch_maps_rejections_and_gates() {
+        assert!(error_to_patch("StaleRevision { expected: 2, got: 1 }").contains("revision"));
+        assert!(error_to_patch("RelationBroken: on(马,地面)").contains("relayout"));
+        assert!(error_to_patch("wcag_contrast=3.95").contains("#0f172a"));
+        assert!(error_to_patch("duplicate_iou=2").contains("override_slot"));
+        assert!(error_to_patch("TooManyCommands").contains("80"));
     }
 }

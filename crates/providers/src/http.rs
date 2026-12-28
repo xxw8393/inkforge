@@ -4,6 +4,7 @@
 use crate::prompts::{
     build_critique_user_prompt, build_plan_user_prompt, CRITIQUE_SYSTEM_PROMPT, PLAN_SYSTEM_PROMPT,
 };
+use crate::schema::SchemaMode;
 use crate::{LlmProvider, ProviderError};
 use commands::json::{parse, quote, J};
 use std::process::Command;
@@ -19,6 +20,8 @@ pub struct CurlProvider {
     pub timeout_secs: u64,
     /// 默认后端说明，用于报告（如 "omlx" / "ollama" / "env"）
     pub backend: &'static str,
+    /// 结构化输出模式（默认 json_object，可通过 INKFORGE_SCHEMA_MODE=json_schema|none 覆盖）
+    pub schema_mode: SchemaMode,
 }
 
 const OMLX_PORT: u16 = 8000;
@@ -67,6 +70,7 @@ impl Default for CurlProvider {
             endpoint, model: String::new(), api_key,
             timeout_secs: env("INKFORGE_TIMEOUT").and_then(|t| t.parse().ok()).unwrap_or(180),
             backend: if custom.is_some() { "env" } else { backend },
+            schema_mode: SchemaMode::from_env(),
         };
         p.model = env("INKFORGE_MODEL").or_else(|| p.discover_model()).unwrap_or_default();
         p
@@ -92,9 +96,10 @@ impl CurlProvider {
 
     fn chat(&self, system: &str, user: &str, tag: &str) -> Result<String, ProviderError> {
         if !self.ready() { return Err(ProviderError::Unavailable); }
+        let fmt_field = if tag == "plan" { self.schema_mode.response_format_field() } else { String::new() };
         let body = format!(
-            r#"{{"model":"{}","temperature":0.2,"stream":false,"messages":[{{"role":"system","content":"{}"}},{{"role":"user","content":"{}"}}]}}"#,
-            escape(&self.model), escape(system), escape(user));
+            r#"{{"model":"{}","temperature":0.2,"stream":false{},"messages":[{{"role":"system","content":"{}"}},{{"role":"user","content":"{}"}}]}}"#,
+            escape(&self.model), fmt_field, escape(system), escape(user));
         let tmp = std::env::temp_dir().join(format!("inkforge-provider-{}-{}.json", tag, std::process::id()));
         std::fs::write(&tmp, &body).map_err(|e| ProviderError::BadOutput(e.to_string()))?;
         let out = Command::new("curl")
