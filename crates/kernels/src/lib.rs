@@ -2,6 +2,7 @@
 //! 纯 Rust 数值实现：阻尼 Gauss–Newton + 数值 Jacobian + 秩判定（欠/过约束）。
 
 pub mod expr;
+pub mod layout;
 pub mod solver;
 pub mod tree;
 

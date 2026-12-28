@@ -20,6 +20,18 @@ impl J {
     pub fn arr(&self) -> Option<&[J]> { if let J::Arr(a) = self { Some(a) } else { None } }
     pub fn bool(&self) -> Option<bool> { if let J::Bool(b) = self { Some(*b) } else { None } }
     pub fn obj(&self) -> Option<&[(String, J)]> { if let J::Obj(o) = self { Some(o) } else { None } }
+    /// 紧凑序列化（与 parse 互逆）
+    pub fn dump(&self) -> String {
+        match self {
+            J::Null => "null".into(),
+            J::Bool(b) => b.to_string(),
+            J::Num(n) if n.is_finite() => format!("{}", n),
+            J::Num(_) => "null".into(),
+            J::Str(s) => quote(s),
+            J::Arr(a) => format!("[{}]", a.iter().map(J::dump).collect::<Vec<_>>().join(",")),
+            J::Obj(o) => format!("{{{}}}", o.iter().map(|(k, v)| format!("{}:{}", quote(k), v.dump())).collect::<Vec<_>>().join(",")),
+        }
+    }
 }
 
 pub fn parse(s: &str) -> Result<J, String> {
@@ -147,6 +159,12 @@ mod tests {
         assert_eq!(j.get("op").unwrap().str(), Some("add"));
         assert_eq!(j.get("points").unwrap().arr().unwrap()[1].arr().unwrap()[0].num(), Some(3.5));
         assert_eq!(j.get("ok").unwrap().bool(), Some(true));
+    }
+    #[test]
+    fn dump_roundtrips() {
+        let s = r#"{"rel":"on","a":"毛驴","b":"地\"面","items":[1,2.5,-3e-2],"ok":true,"n":null}"#;
+        let j = parse(s).unwrap();
+        assert_eq!(parse(&j.dump()).unwrap(), j);
     }
     #[test]
     fn keeps_utf8_labels() {

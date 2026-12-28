@@ -1,0 +1,13 @@
+{
+ "name": "回头毛驴",
+ "match": [
+  "回头毛驴",
+  "回头驴"
+ ],
+ "base": "毛驴",
+ "transform": {
+  "head": {
+   "mirror": true
+  }
+ }
+}

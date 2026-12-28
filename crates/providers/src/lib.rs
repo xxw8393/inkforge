@@ -28,32 +28,73 @@ pub trait LlmProvider {
 }
 
 /// 降级实现：离线 / 未配 key / 预算耗尽时的确定性本地 provider。
-/// 它不调用任何模型，只按意图里的关键词产出受约束的命令模板。
+/// 它不调用任何模型，只按意图里点名的模板（内置 / 预置 / 用户库，名字或关键词）产出受约束的命令模板。
 pub struct LocalProvider;
 
 impl LlmProvider for LocalProvider {
     fn name(&self) -> &str { "local-deterministic" }
     fn plan(&self, intent: &str, state: &str) -> Result<String, ProviderError> {
         let rev = extract_revision(state);
-        let mut cmds: Vec<String> = Vec::new();
-        let mut req = String::from("local-");
-        req.push_str(&format!("{}", rev));
-        let mut seen: Vec<&str> = Vec::new();
-        for kw in ["兔子", "乌龟", "大山", "树林", "山", "树"] {
-            if intent.contains(kw) {
-                let label = if kw == "山" { "大山" } else if kw == "树" { "树林" } else { kw };
-                if seen.contains(&label) { continue; }
-                seen.push(label);
-                cmds.push(format!(
-                    r#"{{"op":"add_object","shape":"semantic_instance","label":"{}","bbox":{{"min_x":0,"min_y":0,"max_x":40,"max_y":40}},"layer":"default","origin":"user_specified","confidence":1.0,"locked":true,"explanation":"用户语言意图：{}"}}"#,
-                    label, label));
-                req.push('-'); req.push_str(label);
-            }
-        }
-        if cmds.is_empty() { return Err(ProviderError::BadOutput("意图未命中本地模板".into())); }
-        Ok(format!(r#"{{"request_id":"{}","revision":{},"commands":[{}]}}"#,
-                   req, rev, cmds.join(",")))
+        let names = motifs::mentioned(intent);
+        let labels: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+        if labels.is_empty() { return Err(ProviderError::BadOutput("意图未点名模板库里的任何模板".into())); }
+        // 同 revision 下意图（含上一轮审阅意见）不同即视为新请求；完全相同则由幂等闸拒绝
+        let req = format!("local-{}-{:08x}-{}", rev, fnv1a(intent), labels.join("-"));
+        let region = extract_list(state, "regions").into_iter()
+            .filter_map(|r| r.split(':').next().map(|s| s.to_string()))
+            .find(|name| intent.contains(name.as_str()));
+        let cmds = match region {
+            Some(region) => vec![local_compose(rev, &region, &extract_list(state, "layers"), &labels)],
+            None => labels.iter().map(|label| format!(
+                r#"{{"op":"add_object","shape":"semantic_instance","label":"{}","bbox":{{"min_x":0,"min_y":0,"max_x":40,"max_y":40}},"layer":"default","origin":"user_specified","confidence":1.0,"locked":true,"explanation":"用户语言意图：{}"}}"#,
+                label, label)).collect(),
+        };
+        Ok(format!(r#"{{"request_id":"{}","revision":{},"commands":[{}]}}"#, req, rev, cmds.join(",")))
     }
+}
+
+/// 区域内的确定性关系构图：部件同尺度、底边对齐、等间距，坐标交给求解器。
+fn local_compose(rev: u64, region: &str, layers: &[String], labels: &[&str]) -> String {
+    let layer = ["背景", "background", "bg"].iter()
+        .find(|l| layers.iter().any(|x| x == *l)).copied().unwrap_or("default");
+    let names: Vec<String> = labels.iter().map(|l| format!("{}@{}", l, rev)).collect();
+    // 人与动物（标称 ≤3 米）同场按真实身高成比例：最高者 h=70，其余由 true_scale 推出
+    let real: Vec<usize> = (0..labels.len()).filter(|&i| motifs::height_of(labels[i]).is_some_and(|h| h <= 3.0)).collect();
+    let scaled = real.len() >= 2;
+    let tallest = real.iter().copied().max_by(|&a, &b| motifs::height_of(labels[a]).partial_cmp(&motifs::height_of(labels[b])).unwrap());
+    let parts: Vec<String> = labels.iter().zip(&names).enumerate().map(|(i, (l, n))| {
+        let h = if scaled && real.contains(&i) && Some(i) != tallest { String::new() } else { r#","h":70"#.to_string() };
+        format!(r#"{{"name":"{}","shape":"motif","label":"{}"{}}}"#, n, l, h)
+    }).collect();
+    let mut rels: Vec<String> = Vec::new();
+    if let (true, Some(t)) = (scaled, tallest) {
+        let items = std::iter::once(t).chain(real.iter().copied().filter(|&i| i != t))
+            .map(|i| format!("\"{}\"", names[i])).collect::<Vec<_>>().join(",");
+        rels.push(format!(r#"{{"rel":"true_scale","items":[{}]}}"#, items));
+    }
+    rels.push(format!(r#"{{"rel":"center_in","a":"{}","b":"{}"}}"#, names[0], region));
+    if names.len() > 1 {
+        let items = names.iter().map(|n| format!("\"{}\"", n)).collect::<Vec<_>>().join(",");
+        rels.push(format!(r#"{{"rel":"align","items":[{}],"edge":"bottom"}}"#, items));
+        rels.push(format!(r#"{{"rel":"distribute","items":[{}],"axis":"x","gap":24}}"#, items));
+    }
+    format!(
+        r#"{{"op":"compose","layer":"{}","region":"{}","origin":"model_guess","confidence":0.75,"locked":true,"explanation":"本地关系构图","parts":[{}],"relations":[{}]}}"#,
+        layer, region, parts.join(","), rels.join(","))
+}
+
+fn fnv1a(s: &str) -> u32 {
+    s.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+}
+
+/// 取摘要里 `key=[a,b,…]` 的条目（regions 内部以 `;` 分隔）
+fn extract_list(state: &str, key: &str) -> Vec<String> {
+    let pat = format!("{}=[", key);
+    let Some(start) = state.find(&pat).map(|i| i + pat.len()) else { return Vec::new() };
+    let body = &state[start..];
+    let body = &body[..body.find(']').unwrap_or(body.len())];
+    let sep = if key == "regions" { ';' } else { ',' };
+    body.split(sep).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
 
 fn extract_revision(state: &str) -> u64 {
@@ -114,6 +155,47 @@ mod tests {
         assert!(a.contains("兔子"));
     }
     #[test]
+    fn local_provider_emits_relations_inside_named_region() {
+        let s = state_summary_ex(4, &["default".into(), "背景".into()], &[],
+                                 &[("背景区".into(), (200.0, 150.0, 700.0, 500.0))]);
+        let a = LocalProvider.plan("在背景区补一处树林和大山", &s).unwrap();
+        assert!(a.contains(r#""op":"compose""#) && a.contains(r#""region":"背景区""#), "{}", a);
+        assert!(a.contains(r#""layer":"背景""#) && a.contains(r#""rel":"distribute""#));
+        assert!(!a.contains("min_x"), "关系程序不写绝对坐标：{}", a);
+        let b = LocalProvider.plan("在背景区补一处树林和大山；上一轮审阅意见：再靠左", &s).unwrap();
+        let req = |t: &str| t.split(r#""request_id":""#).nth(1).unwrap().split('"').next().unwrap().to_string();
+        assert_ne!(req(&a), req(&b), "意图变化须换 request_id，避免撤销后被幂等闸误拒");
+    }
+    #[test]
+    fn local_compose_program_passes_real_executor() {
+        use commands::{Batch, Executor};
+        let mut d = ink_core::Document::new();
+        let ex = Executor { actor: "test".into() };
+        ex.apply(&mut d, &Batch::from_json(r#"{"request_id":"setup","revision":0,"commands":[
+            {"op":"layer","action":"add","name":"背景"},
+            {"op":"region","action":"add","name":"背景区","bbox":{"min_x":200,"min_y":150,"max_x":700,"max_y":500}}]}"#).unwrap()).unwrap();
+        let s = state_summary_ex(d.revision, &d.layers, &[], &[("背景区".into(), (200.0, 150.0, 700.0, 500.0))]);
+        let prog = LocalProvider.plan("在背景区补一处树林和大山", &s).unwrap();
+        let r = ex.apply(&mut d, &Batch::from_json(&prog).unwrap()).expect("本地 provider 的关系程序必须过契约");
+        assert_eq!(r.changed_objects.len(), 2);
+    }
+    #[test]
+    fn local_provider_sizes_people_and_animals_by_true_height() {
+        use commands::{Batch, Executor};
+        let mut d = ink_core::Document::new();
+        let ex = Executor { actor: "test".into() };
+        ex.apply(&mut d, &Batch::from_json(r#"{"request_id":"setup","revision":0,"commands":[
+            {"op":"layer","action":"add","name":"背景"},
+            {"op":"region","action":"add","name":"背景区","bbox":{"min_x":100,"min_y":100,"max_x":800,"max_y":500}}]}"#).unwrap()).unwrap();
+        let s = state_summary_ex(d.revision, &d.layers, &[], &[("背景区".into(), (100.0, 100.0, 800.0, 500.0))]);
+        let prog = LocalProvider.plan("在背景区画阿里巴巴牵着毛驴，旁边一只兔子", &s).unwrap();
+        assert!(prog.contains("true_scale"), "{}", prog);
+        ex.apply(&mut d, &Batch::from_json(&prog).unwrap()).expect("true_scale 程序必须过契约");
+        let h = |label: &str| d.objects.values().find(|o| matches!(&o.element, ink_core::Element::SemanticInstance { label: l, .. } if l == label))
+            .map(|o| commands::compose::visual_bbox(&o.element).height()).unwrap();
+        assert!((h("阿里巴巴") - 70.0).abs() < 1e-3 && (h("毛驴") / h("阿里巴巴") - 1.7 / 1.85).abs() < 1e-3 && (h("兔子") / h("阿里巴巴") - 0.35 / 1.85).abs() < 1e-3);
+    }
+    #[test]
     fn fallback_never_blocks() {
         struct Dead;
         impl LlmProvider for Dead {
@@ -123,5 +205,15 @@ mod tests {
         let (out, tag) = plan_with_fallback(&Dead, &LocalProvider, "加个乌龟", "revision=0;layers=[];objects=[]");
         assert_eq!(tag, "degraded-local");
         assert!(out.contains("乌龟"));
+    }
+    #[test]
+    fn local_provider_draws_any_library_template_not_a_fixed_keyword_list() {
+        let s = state_summary(0, &["default".into()], &[]);
+        assert!(matches!(LocalProvider.plan("画一头骆驼", &s), Err(ProviderError::BadOutput(_))), "库里没有骆驼时才报未命中");
+        motifs::register(motifs::MotifDef::from_json(r#"{"name":"骆驼","match":["骆驼","camel"],"base":"毛驴"}"#).unwrap()).unwrap();
+        let a = LocalProvider.plan("在沙漠里画一头骆驼，旁边一个山洞和宝箱", &s).unwrap();
+        let labels: Vec<&str> = a.split(r#""label":""#).skip(1).map(|t| t.split('"').next().unwrap()).collect();
+        assert_eq!(labels, vec!["骆驼", "山洞", "宝箱"], "按出现顺序；「山洞」不被拆成「山」：{}", a);
+        commands::Batch::from_json(&a).expect("降级程序须能被契约解析");
     }
 }

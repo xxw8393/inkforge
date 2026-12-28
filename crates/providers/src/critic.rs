@@ -18,6 +18,10 @@ pub struct LoopReport {
     pub best_revision: u64,
     pub best_score: f64,
     pub terminated_by: String,
+    /// 被契约拒绝的程序及原因（不计入 rounds，但必须可见）
+    pub rejections: Vec<String>,
+    /// 与 rejections 一一对应的原程序文本，用于诊断模型输出
+    pub rejected_programs: Vec<String>,
 }
 
 /// 编排器不直接碰 Document：通过回调把"程序文本"交给执行器，并取回评分。
@@ -32,7 +36,8 @@ pub fn run_loop<P: LlmProvider>(
     threshold: f64,
 ) -> LoopReport {
     let mut report = LoopReport { rounds: Vec::new(), best_revision: 0, best_score: f64::MAX,
-                                  terminated_by: "round-limit".into() };
+                                  terminated_by: "round-limit".into(), rejections: Vec::new(),
+                                  rejected_programs: Vec::new() };
     let mut hint = String::new();
     for r in 0..max_rounds {
         let state = state_summary();
@@ -44,7 +49,12 @@ pub fn run_loop<P: LlmProvider>(
         };
         let (revision, score, evidence) = match apply(&program) {
             Ok(v) => v,
-            Err(e) => { hint = format!("批次被契约拒绝：{}", e); continue; }
+            Err(e) => {
+                report.rejections.push(e.clone());
+                report.rejected_programs.push(program.clone());
+                hint = format!("批次被契约拒绝：{}", e);
+                continue;
+            }
         };
         let critique = provider.critique(&evidence, intent)
             .unwrap_or_else(|_| format!("误差 {:.5}，最差单元需复核", score));
@@ -76,7 +86,12 @@ impl LlmProvider for LocalCritic {
         Err(ProviderError::Unavailable)
     }
     fn critique(&self, evidence: &str, _intent: &str) -> Result<String, ProviderError> {
-        let worst = evidence.split("worst=").nth(1).and_then(|s| s.split(';').next()).unwrap_or("未知");
+        let field = |k: &str| evidence.split(&format!("{}=", k)).nth(1).and_then(|s| s.split(';').next()).unwrap_or("");
+        let advice: Vec<&str> = field("advice").split('|').filter(|s| !s.is_empty()).take(2).collect();
+        if !advice.is_empty() {
+            return Ok(format!("视觉评估 {}：{}", field("aesthetic"), advice.join("；")));
+        }
+        let worst = Some(field("worst")).filter(|s| !s.is_empty()).unwrap_or("未知");
         Ok(format!("误差仍偏高，优先修正最差网格单元 {} 附近的构图，保持其余对象锁定", worst))
     }
 }
@@ -117,5 +132,26 @@ mod tests {
         let r = run_loop(&One, "x", || "s".into(), |_| Ok((1, 0.01, "worst=(0,0)".into())), || {}, 5, 0.05);
         assert_eq!(r.terminated_by, "threshold");
         assert_eq!(r.rounds.len(), 1);
+    }
+    #[test]
+    fn local_critic_prefers_aesthetic_advice() {
+        let c = LocalCritic;
+        let with = c.critique("worst=(1,2);aesthetic=0.610;advice=树林 悬空：脚下没有承托面|主体偏小|画面过碎;revision=3", "x").unwrap();
+        assert!(with.contains("0.610") && with.contains("树林 悬空") && with.contains("主体偏小") && !with.contains("画面过碎"), "{}", with);
+        let without = c.critique("worst=(1,2);aesthetic=1.000;advice=;revision=3", "x").unwrap();
+        assert!(without.contains("(1,2)"), "{}", without);
+    }
+    #[test]
+    fn rejected_programs_are_reported_and_fed_back() {
+        struct Echo;
+        impl LlmProvider for Echo {
+            fn name(&self) -> &str { "echo" }
+            fn plan(&self, intent: &str, _: &str) -> Result<String, ProviderError> { Ok(intent.into()) }
+        }
+        let seen = std::cell::RefCell::new(Vec::new());
+        let r = run_loop(&Echo, "画", || "s".into(),
+            |p| { seen.borrow_mut().push(p.to_string()); Err("StaleRevision".into()) }, || {}, 2, 0.0);
+        assert_eq!(r.rejections, vec!["StaleRevision".to_string(); 2]);
+        assert!(seen.borrow()[1].contains("批次被契约拒绝：StaleRevision"), "拒绝原因回灌下一轮意图");
     }
 }

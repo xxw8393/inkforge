@@ -12,78 +12,125 @@ pub const SYSTEM_PROMPT: &str = PLAN_SYSTEM_PROMPT;
 
 #[derive(Clone, Debug)]
 pub struct CurlProvider {
-    pub endpoint: String,      // 例如 https://api.openai.com/v1/chat/completions 或离线本地 Ollama http://127.0.0.1:11434/v1/chat/completions
+    pub endpoint: String,
     pub model: String,
-    pub api_key_env: String,   // 从环境变量读 key，不落盘
+    /// 运行时解析出的 key（环境变量或本机 omlx 配置），不写入仓库；空串表示端点无需鉴权
+    pub api_key: String,
     pub timeout_secs: u64,
+    /// 默认后端说明，用于报告（如 "omlx" / "ollama" / "env"）
+    pub backend: &'static str,
 }
 
+const OMLX_PORT: u16 = 8000;
+const OLLAMA_PORT: u16 = 11434;
+
+/// 平台默认后端：macOS 走 omlx（端口与 key 取自 ~/.omlx/settings.json），其余平台走 Ollama（无鉴权）。
+pub fn platform_default(os: &str, omlx_settings: Option<&str>) -> (&'static str, String, String) {
+    if os == "macos" {
+        let cfg = omlx_settings.and_then(|t| parse(t).ok());
+        let port = cfg.as_ref().and_then(|c| c.get("server")).and_then(|s| s.get("port")).and_then(|p| p.num())
+            .map(|p| p as u16).unwrap_or(OMLX_PORT);
+        let key = cfg.as_ref().and_then(|c| c.get("auth")).and_then(|a| a.get("api_key")).and_then(|k| k.str())
+            .unwrap_or("").to_string();
+        ("omlx", format!("http://127.0.0.1:{}/v1/chat/completions", port), key)
+    } else {
+        ("ollama", format!("http://127.0.0.1:{}/v1/chat/completions", OLLAMA_PORT), String::new())
+    }
+}
+
+/// 从 /v1/models 响应里挑第一个对话模型：跳过 omlx 标注的音频 / 嵌入模型与名字含 embed / asr / tts 的模型。
+pub fn pick_chat_model(models_json: &str) -> Option<String> {
+    let j = parse(models_json).ok()?;
+    j.get("data")?.arr()?.iter().find_map(|m| {
+        let id = m.get("id")?.str()?;
+        let ty = m.get("model_type").and_then(|t| t.str()).unwrap_or("llm");
+        let lid = id.to_lowercase();
+        let chat = matches!(ty, "llm" | "vlm" | "chat") && !["embed", "asr", "tts", "whisper"].iter().any(|k| lid.contains(k));
+        chat.then(|| id.to_string())
+    })
+}
+
+fn env(k: &str) -> Option<String> { std::env::var(k).ok().filter(|v| !v.trim().is_empty()) }
+
 impl Default for CurlProvider {
+    /// 解析顺序：环境变量（INKFORGE_ENDPOINT / INKFORGE_MODEL / INKFORGE_API_KEY 或 INKFORGE_KEY_ENV 指向的变量 /
+    /// INKFORGE_TIMEOUT）优先，否则用平台默认后端并向其 /v1/models 自动发现模型。
     fn default() -> Self {
-        CurlProvider {
-            endpoint: std::env::var("INKFORGE_ENDPOINT")
-                .unwrap_or_else(|_| "https://api.openai.com/v1/chat/completions".into()),
-            model: std::env::var("INKFORGE_MODEL").unwrap_or_else(|_| "gpt-4o-mini".into()),
-            api_key_env: std::env::var("INKFORGE_KEY_ENV").unwrap_or_else(|_| "OPENAI_API_KEY".into()),
-            timeout_secs: 20,
-        }
+        let omlx = env("HOME").and_then(|h| std::fs::read_to_string(format!("{}/.omlx/settings.json", h)).ok());
+        let (backend, endpoint, key) = platform_default(std::env::consts::OS, omlx.as_deref());
+        let custom = env("INKFORGE_ENDPOINT");
+        let endpoint = custom.clone().unwrap_or(endpoint);
+        let api_key = env("INKFORGE_API_KEY")
+            .or_else(|| env("INKFORGE_KEY_ENV").and_then(|k| env(&k)))
+            .unwrap_or(if custom.is_some() { String::new() } else { key });
+        let mut p = CurlProvider {
+            endpoint, model: String::new(), api_key,
+            timeout_secs: env("INKFORGE_TIMEOUT").and_then(|t| t.parse().ok()).unwrap_or(180),
+            backend: if custom.is_some() { "env" } else { backend },
+        };
+        p.model = env("INKFORGE_MODEL").or_else(|| p.discover_model()).unwrap_or_default();
+        p
     }
 }
 
 fn escape(s: &str) -> String { quote(s).trim_matches('"').to_string() }
 
+impl CurlProvider {
+    /// 端点与模型都已就绪（模型名为空说明服务没起来或没有可用对话模型）。
+    pub fn ready(&self) -> bool { !self.model.is_empty() }
+
+    fn auth_args(&self) -> Vec<String> {
+        if self.api_key.is_empty() { Vec::new() } else { vec!["-H".into(), format!("Authorization: Bearer {}", self.api_key)] }
+    }
+
+    fn discover_model(&self) -> Option<String> {
+        let url = self.endpoint.replace("/chat/completions", "/models");
+        let out = Command::new("curl").args(["-sS", "--max-time", "3"]).args(self.auth_args()).arg(&url).output().ok()?;
+        if !out.status.success() { return None; }
+        pick_chat_model(&String::from_utf8_lossy(&out.stdout))
+    }
+
+    fn chat(&self, system: &str, user: &str, tag: &str) -> Result<String, ProviderError> {
+        if !self.ready() { return Err(ProviderError::Unavailable); }
+        let body = format!(
+            r#"{{"model":"{}","temperature":0.2,"stream":false,"messages":[{{"role":"system","content":"{}"}},{{"role":"user","content":"{}"}}]}}"#,
+            escape(&self.model), escape(system), escape(user));
+        let tmp = std::env::temp_dir().join(format!("inkforge-provider-{}-{}.json", tag, std::process::id()));
+        std::fs::write(&tmp, &body).map_err(|e| ProviderError::BadOutput(e.to_string()))?;
+        let out = Command::new("curl")
+            .args(["-sS", "--max-time", &self.timeout_secs.to_string(), "-H", "Content-Type: application/json"])
+            .args(self.auth_args())
+            .args(["-X", "POST", "--data-binary", &format!("@{}", tmp.display()), &self.endpoint])
+            .output();
+        let _ = std::fs::remove_file(&tmp);
+        let out = match out { Ok(o) if o.status.success() => o, _ => return Err(ProviderError::Timeout) };
+        let text = String::from_utf8_lossy(&out.stdout);
+        let j: J = parse(&text).map_err(ProviderError::BadOutput)?;
+        let content = j.get("choices").and_then(|c| c.arr()).and_then(|a| a.first())
+            .and_then(|c| c.get("message")).and_then(|m| m.get("content")).and_then(|c| c.str())
+            .ok_or_else(|| ProviderError::BadOutput(format!("响应无 content：{}", text.chars().take(200).collect::<String>())))?;
+        Ok(strip_think(content))
+    }
+}
+
 impl LlmProvider for CurlProvider {
     fn name(&self) -> &str { "http-llm" }
 
     fn plan(&self, intent: &str, state: &str) -> Result<String, ProviderError> {
-        let key = std::env::var(&self.api_key_env).unwrap_or_default();
-        if key.is_empty() { return Err(ProviderError::Unavailable); }
-        let user_msg = build_plan_user_prompt(state, intent, None);
-        let body = format!(
-            r#"{{"model":"{}","temperature":0.2,"messages":[{{"role":"system","content":"{}"}},{{"role":"user","content":"{}"}}]}}"#,
-            escape(&self.model), escape(PLAN_SYSTEM_PROMPT), escape(&user_msg));
-        let tmp = std::env::temp_dir().join(format!("inkforge-provider-body-{}.json", std::process::id()));
-        std::fs::write(&tmp, &body).map_err(|e| ProviderError::BadOutput(e.to_string()))?;
-        let out = Command::new("curl")
-            .args(["-sS", "--max-time", &self.timeout_secs.to_string(),
-                   "-H", "Content-Type: application/json",
-                   "-H", &format!("Authorization: Bearer {}", key),
-                   "-X", "POST", "--data-binary", &format!("@{}", tmp.display()),
-                   &self.endpoint])
-            .output();
-        let _ = std::fs::remove_file(&tmp);
-        let out = match out { Ok(o) if o.status.success() => o, _ => return Err(ProviderError::Timeout) };
-        let text = String::from_utf8_lossy(&out.stdout);
-        let j = parse(&text).map_err(|e| ProviderError::BadOutput(e))?;
-        let content = j.get("choices").and_then(|c| c.arr()).and_then(|a| a.first())
-            .and_then(|c| c.get("message")).and_then(|m| m.get("content"))
-            .and_then(|c| c.str()).ok_or_else(|| ProviderError::BadOutput("响应无 content".into()))?;
-        Ok(strip_fence(content))
+        self.chat(PLAN_SYSTEM_PROMPT, &build_plan_user_prompt(state, intent, None), "plan").map(|c| strip_fence(&c))
     }
 
     fn critique(&self, evidence: &str, intent: &str) -> Result<String, ProviderError> {
-        let key = std::env::var(&self.api_key_env).unwrap_or_default();
-        if key.is_empty() { return Err(ProviderError::Unavailable); }
-        let user_msg = build_critique_user_prompt(intent, evidence, None);
-        let body = format!(
-            r#"{{"model":"{}","temperature":0.2,"messages":[{{"role":"system","content":"{}"}},{{"role":"user","content":"{}"}}]}}"#,
-            escape(&self.model), escape(CRITIQUE_SYSTEM_PROMPT), escape(&user_msg));
-        let tmp = std::env::temp_dir().join(format!("inkforge-provider-critique-{}.json", std::process::id()));
-        std::fs::write(&tmp, &body).map_err(|e| ProviderError::BadOutput(e.to_string()))?;
-        let out = Command::new("curl")
-            .args(["-sS", "--max-time", &self.timeout_secs.to_string(),
-                   "-H", "Content-Type: application/json",
-                   "-H", &format!("Authorization: Bearer {}", key),
-                   "-X", "POST", "--data-binary", &format!("@{}", tmp.display()), &self.endpoint])
-            .output();
-        let _ = std::fs::remove_file(&tmp);
-        let out = match out { Ok(o) if o.status.success() => o, _ => return Err(ProviderError::Timeout) };
-        let text = String::from_utf8_lossy(&out.stdout);
-        let j: J = parse(&text).map_err(|e| ProviderError::BadOutput(e))?;
-        j.get("choices").and_then(|c| c.arr()).and_then(|a| a.first())
-            .and_then(|c| c.get("message")).and_then(|m| m.get("content"))
-            .and_then(|c| c.str()).map(|s| s.to_string())
-            .ok_or_else(|| ProviderError::BadOutput("响应无 content".into()))
+        self.chat(CRITIQUE_SYSTEM_PROMPT, &build_critique_user_prompt(intent, evidence, None), "critique")
+    }
+}
+
+/// 去掉推理模型输出的 <think>…</think> 段（Qwen3 等），避免其中的花括号干扰 JSON 截取。
+pub fn strip_think(s: &str) -> String {
+    match (s.find("<think>"), s.rfind("</think>")) {
+        (Some(a), Some(b)) if b > a => format!("{}{}", &s[..a], &s[b + "</think>".len()..]).trim().to_string(),
+        (None, Some(b)) => s[b + "</think>".len()..].trim().to_string(),
+        _ => s.trim().to_string(),
     }
 }
 
@@ -105,6 +152,32 @@ mod tests {
     fn strips_markdown_fence() {
         assert_eq!(strip_fence("```json\n{\"a\":1}\n```"), "{\"a\":1}");
         assert_eq!(strip_fence("   {\"b\":2}   "), "{\"b\":2}");
+    }
+    #[test]
+    fn platform_defaults_pick_omlx_on_mac_and_ollama_elsewhere() {
+        let cfg = r#"{"server":{"host":"127.0.0.1","port":8123},"auth":{"api_key":"k1"}}"#;
+        let (b, e, k) = platform_default("macos", Some(cfg));
+        assert_eq!((b, e.as_str(), k.as_str()), ("omlx", "http://127.0.0.1:8123/v1/chat/completions", "k1"));
+        let (_, e, k) = platform_default("macos", None);
+        assert_eq!((e.as_str(), k.as_str()), ("http://127.0.0.1:8000/v1/chat/completions", ""));
+        for os in ["windows", "linux"] {
+            let (b, e, k) = platform_default(os, Some(cfg));
+            assert_eq!((b, e.as_str(), k.as_str()), ("ollama", "http://127.0.0.1:11434/v1/chat/completions", ""));
+        }
+    }
+    #[test]
+    fn picks_first_chat_model_skipping_audio_and_embeddings() {
+        let omlx = r#"{"data":[{"id":"mlx-community--Qwen3-ASR-1.7B-8bit","model_type":"audio_stt"},
+            {"id":"x--Qwen3-TTS","model_type":"audio_tts"},{"id":"q--Qwen3.8-27B","model_type":"vlm"}]}"#;
+        assert_eq!(pick_chat_model(omlx).as_deref(), Some("q--Qwen3.8-27B"));
+        let ollama = r#"{"object":"list","data":[{"id":"nomic-embed-text:latest"},{"id":"qwen3:14b"}]}"#;
+        assert_eq!(pick_chat_model(ollama).as_deref(), Some("qwen3:14b"));
+        assert_eq!(pick_chat_model(r#"{"data":[]}"#), None);
+    }
+    #[test]
+    fn strips_reasoning_block_before_json() {
+        assert_eq!(strip_fence(&strip_think("<think>先想 {a} 再说</think>\n{\"revision\":1}")), "{\"revision\":1}");
+        assert_eq!(strip_think("{\"b\":2}"), "{\"b\":2}");
     }
     #[test]
     fn extract_content_from_response() {

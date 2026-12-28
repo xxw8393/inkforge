@@ -64,20 +64,65 @@ pub fn encode_rgb(r: &Raster) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// 独立解码：逐 chunk 校验 CRC，解 zlib stored 块并核对 Adler32，还原 RGB 行。
+    fn decode(p: &[u8]) -> (u32, u32, Vec<u8>) {
+        assert!(p.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let (mut i, mut w, mut h, mut idat) = (8usize, 0u32, 0u32, Vec::new());
+        while i < p.len() {
+            let len = u32::from_be_bytes(p[i..i + 4].try_into().unwrap()) as usize;
+            let kind = &p[i + 4..i + 8];
+            let data = &p[i + 8..i + 8 + len];
+            let crc = u32::from_be_bytes(p[i + 8 + len..i + 12 + len].try_into().unwrap());
+            assert_eq!(crc32(&p[i + 4..i + 8 + len]), crc, "chunk CRC");
+            match kind {
+                b"IHDR" => {
+                    w = u32::from_be_bytes(data[0..4].try_into().unwrap());
+                    h = u32::from_be_bytes(data[4..8].try_into().unwrap());
+                    assert_eq!(&data[8..13], &[8, 2, 0, 0, 0]);
+                }
+                b"IDAT" => idat.extend_from_slice(data),
+                b"IEND" => break,
+                _ => {}
+            }
+            i += 12 + len;
+        }
+        assert_eq!((u16::from(idat[0]) << 8 | u16::from(idat[1])) % 31, 0, "zlib header check");
+        let (mut j, mut raw) = (2usize, Vec::new());
+        loop {
+            let last = idat[j] & 1 == 1;
+            assert_eq!(idat[j] & 0b110, 0, "stored block");
+            let n = u16::from_le_bytes([idat[j + 1], idat[j + 2]]);
+            let nn = u16::from_le_bytes([idat[j + 3], idat[j + 4]]);
+            assert_eq!(n, !nn);
+            raw.extend_from_slice(&idat[j + 5..j + 5 + n as usize]);
+            j += 5 + n as usize;
+            if last { break; }
+        }
+        assert_eq!(adler32(&raw), u32::from_be_bytes(idat[j..j + 4].try_into().unwrap()));
+        let stride = w as usize * 3 + 1;
+        assert_eq!(raw.len(), stride * h as usize);
+        let mut rgb = Vec::new();
+        for row in raw.chunks(stride) { assert_eq!(row[0], 0, "filter None"); rgb.extend_from_slice(&row[1..]); }
+        (w, h, rgb)
+    }
+
     #[test]
     fn png_is_valid_and_readable() {
         let mut r = Raster::new(3, 2);
         r.set(0, 0, [255, 0, 0]);
-        let p = encode_rgb(&r);
-        assert!(p.starts_with(b"\x89PNG\r\n\x1a\n"));
-        let tmp = std::env::temp_dir().join("inkforge-png-encoder-test.png");
-        std::fs::write(&tmp, &p).unwrap();
-        // PIL 能解开即证明编码正确
-        let chk = std::process::Command::new("python3")
-            .args(["-c", &format!("from PIL import Image; im=Image.open('{}'); assert im.size==(3,2) and im.getpixel((0,0))[:3]==(255,0,0)", tmp.display())])
-            .status();
-        let _ = std::fs::remove_file(&tmp);
-        assert!(chk.map(|s| s.success()).unwrap_or(false));
+        let (w, h, rgb) = decode(&encode_rgb(&r));
+        assert_eq!((w, h), (3, 2));
+        assert_eq!(&rgb[0..3], &[255, 0, 0]);
+        let expect: Vec<u8> = (0..2).flat_map(|y| (0..3).map(move |x| (x, y)))
+            .flat_map(|(x, y)| r.at(x, y)).collect();
+        assert_eq!(rgb, expect);
+    }
+
+    #[test]
+    fn png_splits_large_payload_into_stored_blocks() {
+        let r = Raster::new(200, 120); // 72120 字节原始数据 > 单个 stored 块上限 65535
+        let (w, h, rgb) = decode(&encode_rgb(&r));
+        assert_eq!((w, h, rgb.len()), (200, 120, 200 * 120 * 3));
     }
     #[test]
     fn crc_and_adler_known_values() {

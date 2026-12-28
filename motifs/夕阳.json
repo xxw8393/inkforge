@@ -1,0 +1,14 @@
+{
+ "name": "夕阳",
+ "match": [
+  "夕阳",
+  "落日"
+ ],
+ "base": "太阳",
+ "palette": {
+  "primary": "#f07a3a",
+  "secondary": "#fbbf7a",
+  "accent": "#e85d2a",
+  "line": "#a3401a"
+ }
+}

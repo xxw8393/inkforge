@@ -1,0 +1,17 @@
+{"name":"船体",
+ "height":1.6,
+ "match":["船体","船壳","舷弧","救生艇","船"],
+ "fit":"stretch",
+ "class":"diagram",
+ "faces":"front",
+ "palette":{"primary":"#64748b","secondary":"#e2e8f0","skin":"#d9a066","hair":"#3b2a20","accent":"#c0392b","metal":"#d4a63a","dark":"#2a1d17","line":"#334155"},
+ "parts":[
+  {"d":"M 0.04 0.30 C 0.24 0.39 0.72 0.38 0.96 0.20 C 0.94 0.56 0.87 0.77 0.74 0.84 C 0.56 0.89 0.30 0.88 0.14 0.82 C 0.07 0.74 0.05 0.54 0.04 0.30 Z","style":"softfill","slot":"hull_body"},
+  {"d":"M 0.04 0.30 C 0.24 0.39 0.72 0.38 0.96 0.20","style":"outline","slot":"sheer_curve"},
+  {"d":"M 0.045 0.37 C 0.25 0.46 0.72 0.45 0.95 0.28","style":"outline"},
+  {"line":[[0.14,0.45],[0.86,0.45]],"style":"outline"},
+  {"line":[[0,0.64],[1,0.64]],"style":"dashed","slot":"waterline"},
+  {"d":"M 0.14 0.82 C 0.32 0.90 0.58 0.91 0.76 0.84","style":"outline"},
+  {"line":[[0.3,0.42],[0.3,0.85]],"style":"outline","slot":"rib_1"},
+  {"line":[[0.5,0.43],[0.5,0.87]],"style":"outline","slot":"rib_2"},
+  {"line":[[0.7,0.4],[0.7,0.84]],"style":"outline","slot":"rib_3"}]}

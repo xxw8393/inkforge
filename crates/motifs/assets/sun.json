@@ -1,0 +1,11 @@
+{"name":"太阳",
+ "match":["太阳","sun"],
+ "fit":"contain",
+ "class":"floating",
+ "faces":"front",
+ "palette":{"primary":"#fbbf24","secondary":"#fde68a","skin":"#d9a066","hair":"#3b2a20","accent":"#fbbf24","metal":"#d4a63a","dark":"#2a1d17","line":"#b45309"},
+ "parts":[
+  {"ellipse":[0.5,0.5,0.48,0.48],"ink":"glow","line":false},
+  {"ellipse":[0.5,0.5,0.36,0.36],"ink":"glow","line":false},
+  {"ellipse":[0.5,0.5,0.24,0.24],"ink":"accent","line":false,"slot":"disc"},
+  {"ellipse":[0.44,0.44,0.12,0.12],"ink":"light","line":false}]}

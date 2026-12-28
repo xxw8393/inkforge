@@ -7,7 +7,7 @@ use ink_core::{
     color_to_hex_alpha, flatten_path_cmds, parse_cubic_path, text_width, BBox, BlendMode,
     Document, Element, Gradient, Id, LayerRole, Origin, Paint, PatternKind, RenderPurpose,
 };
-use motifs::{motif, Frame, Part, Shape as MotifShape, Style};
+use motifs::{motif, Frame, Ink, Part, Shape as MotifShape, Style};
 use std::fmt::Write as _;
 
 /// 渲染用途：成品用主题配色，审计用来源色。诊断色绝不污染交付画面。
@@ -69,13 +69,18 @@ pub struct DisplayOp {
 }
 
 impl DisplayOp {
+    pub fn bbox(&self) -> BBox { self.shape.bbox() }
+    pub fn is_text(&self) -> bool { matches!(self.shape, IrShape::Text { .. }) }
+}
+
+impl IrShape {
     pub fn bbox(&self) -> BBox {
         let mut b = BBox { min_x: f64::MAX, min_y: f64::MAX, max_x: f64::MIN, max_y: f64::MIN };
         let mut add = |x: f64, y: f64| {
             b.min_x = b.min_x.min(x); b.min_y = b.min_y.min(y);
             b.max_x = b.max_x.max(x); b.max_y = b.max_y.max(y);
         };
-        match &self.shape {
+        match self {
             IrShape::Line { from, to } => { add(from.0, from.1); add(to.0, to.1); }
             IrShape::Poly { points } | IrShape::Polygon { points } => {
                 for &(x, y) in points { add(x, y); }
@@ -94,7 +99,6 @@ impl DisplayOp {
         }
         if b.min_x > b.max_x { BBox::default() } else { b }
     }
-    pub fn is_text(&self) -> bool { matches!(self.shape, IrShape::Text { .. }) }
 }
 
 fn default_stroke_paint(col: &str, width: f64, dash: Vec<f64>) -> Paint {
@@ -136,24 +140,64 @@ fn motif_shape_to_ir(s: MotifShape) -> IrShape {
     }
 }
 
-fn paint_for_motif_style(style: Style, col: &str, theme: Theme, explicit: Option<&Paint>) -> Paint {
-    if let Some(p) = explicit {
-        return p.clone();
-    }
-    let fill_opacity = match theme {
-        Theme::Diagnostic => 0.12,
-        Theme::Delivery => 0.16,
+/// 颜色向白（t > 0）或向深紫黑（t < 0）混合，用于主色块的体积渐变。
+fn shift_hex(c: &str, t: f64) -> String {
+    let [r, g, b, _] = ink_core::parse_css_color(c).unwrap_or([100, 116, 139, 255]);
+    let to = if t >= 0.0 { [255.0, 255.0, 255.0] } else { [30.0, 27.0, 46.0] };
+    let k = t.abs().min(1.0);
+    let m = |v: u8, i: usize| (v as f64 + (to[i] - v as f64) * k).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", m(r, 0), m(g, 1), m(b, 2))
+}
+
+/// 模板部件 → Paint。显式 paint 只覆盖主色（fill）、线色（stroke）与线宽，明暗叠层保持不变；
+/// 返回 None 表示该部件在当前主题下不绘制（诊断视图不画明暗叠层）。
+fn paint_for_motif_part(style: Style, label: &str, frame_h: f64, col: &str, theme: Theme, explicit: Option<&Paint>) -> Option<Paint> {
+    let ex_stroke = explicit.and_then(|p| p.stroke.clone());
+    let ex_width = explicit.map(|p| p.stroke_width).filter(|w| *w > 0.0);
+    let soft = |c: &str| Paint {
+        fill: Some(c.to_string()),
+        fill_opacity: if theme == Theme::Diagnostic { 0.12 } else { 0.16 },
+        stroke: Some(c.to_string()),
+        stroke_width: 1.7,
+        ..Paint::default()
+    };
+    let line_only = |dflt_w: f64, dash: Vec<f64>| {
+        let c = ex_stroke.clone().or_else(|| explicit.and_then(|p| p.fill.clone())).unwrap_or_else(|| col.to_string());
+        default_stroke_paint(&c, ex_width.unwrap_or(dflt_w), dash)
     };
     match style {
-        Style::Outline => default_stroke_paint(col, 1.6, Vec::new()),
-        Style::SoftFill => Paint {
-            fill: Some(col.to_string()),
-            fill_opacity,
-            stroke: Some(col.to_string()),
-            stroke_width: 1.7,
-            ..Paint::default()
-        },
-        Style::Dashed => default_stroke_paint(col, 1.0, vec![5.0, 3.0]),
+        Style::Outline => Some(line_only(1.6, Vec::new())),
+        Style::Dashed => Some(line_only(1.0, vec![5.0, 3.0])),
+        Style::SoftFill => Some(explicit.cloned().unwrap_or_else(|| soft(col))),
+        Style::Fill { ink, line } if theme == Theme::Diagnostic => {
+            let overlay = matches!(ink, Ink::Shade | Ink::Light | Ink::Shadow | Ink::Glow);
+            (!overlay).then(|| if line { soft(col) } else { Paint { stroke: None, stroke_width: 0.0, ..soft(col) } })
+        }
+        Style::Stroke { .. } if theme == Theme::Diagnostic => Some(default_stroke_paint(col, 0.8, Vec::new())),
+        Style::Fill { ink, line } => {
+            let pal = motifs::palette(label);
+            let fill = match (ink, explicit.and_then(|p| p.fill.clone())) {
+                (Ink::Primary, Some(f)) => f,
+                _ => pal.color(ink).to_string(),
+            };
+            let lw = ex_width.unwrap_or((frame_h * 0.0065).clamp(0.8, 2.4));
+            Some(Paint {
+                fill: Some(fill),
+                fill_opacity: 1.0,
+                stroke: line.then(|| ex_stroke.unwrap_or_else(|| pal.line.to_string())),
+                stroke_width: if line { lw } else { 0.0 },
+                ..Paint::default()
+            })
+        }
+        Style::Stroke { ink, w } => {
+            let pal = motifs::palette(label);
+            let c = match (ink, ex_stroke) {
+                (Ink::Line, Some(s)) => s,
+                _ => pal.color(ink).to_string(),
+            };
+            let lw = ex_width.unwrap_or((frame_h * 0.0065).clamp(0.8, 2.4));
+            Some(default_stroke_paint(&c, lw * w as f64, Vec::new()))
+        }
     }
 }
 
@@ -186,7 +230,7 @@ pub fn build_display_list(
                 for Part { shape, style, slot } in motif(label, &frame) {
                     // 槽位覆盖：若存在 slot_overrides[slot]，直接替换模板原部件而非叠画
                     let ir_shape = if let Some(slot_name) = slot {
-                        if let Some(patch) = o.slot_overrides.get(slot_name) {
+                        if let Some(patch) = o.slot_overrides.get(&slot_name) {
                             match element_to_ir_shape(patch) {
                                 Some(s) => s,
                                 None => motif_shape_to_ir(shape),
@@ -197,7 +241,17 @@ pub fn build_display_list(
                     } else {
                         motif_shape_to_ir(shape)
                     };
-                    let paint = paint_for_motif_style(style, col, theme, explicit);
+                    let Some(mut paint) = paint_for_motif_part(style, label, frame.h(), col, theme, explicit) else { continue };
+                    if matches!(style, Style::Fill { ink: Ink::Primary, line: true }) && theme == Theme::Delivery {
+                        let (b, base) = (ir_shape.bbox(), paint.fill.clone().unwrap_or_default());
+                        paint.gradient = Some(Gradient::Linear {
+                            from: (b.min_x, b.min_y), to: (b.min_x, b.max_y),
+                            stops: vec![
+                                ink_core::ColorStop { offset: 0.0, color: shift_hex(&base, 0.10) },
+                                ink_core::ColorStop { offset: 1.0, color: shift_hex(&base, -0.12) },
+                            ],
+                        });
+                    }
                     ops.push(DisplayOp {
                         id: o.id,
                         layer: o.layer.clone(),
@@ -643,4 +697,37 @@ pub fn dxf_from_ir(ops: &[DisplayOp]) -> String {
     }
     out(0, "ENDSEC"); out(0, "EOF");
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn red() -> Paint { Paint { fill: Some("#ff0000".into()), ..Paint::default() } }
+
+    #[test]
+    fn explicit_fill_overrides_only_primary_tone() {
+        let p = |ink| paint_for_motif_part(Style::Fill { ink, line: true }, "毛驴", 200.0, "#000", Theme::Delivery, Some(&red())).unwrap();
+        assert_eq!(p(Ink::Primary).fill.as_deref(), Some("#ff0000"));
+        let pal = motifs::palette("毛驴");
+        assert_eq!(p(Ink::Secondary).fill.as_deref(), Some(pal.secondary.as_str()));
+        assert_eq!(p(Ink::Shade).fill.as_deref(), Some(pal.color(Ink::Shade)));
+    }
+
+    #[test]
+    fn open_stroke_parts_are_never_filled_even_with_explicit_fill() {
+        for theme in [Theme::Delivery, Theme::Diagnostic] {
+            let p = paint_for_motif_part(Style::Stroke { ink: Ink::Line, w: 1.0 }, "毛驴", 200.0, "#000", theme, Some(&red())).unwrap();
+            assert!(p.fill.is_none(), "{:?}", p);
+        }
+        let o = paint_for_motif_part(Style::Outline, "毛驴", 200.0, "#000", Theme::Delivery, Some(&red())).unwrap();
+        assert!(o.fill.is_none() && o.stroke.as_deref() == Some("#ff0000"), "{:?}", o);
+    }
+
+    #[test]
+    fn diagnostic_theme_drops_tone_overlays() {
+        for ink in [Ink::Shade, Ink::Light, Ink::Shadow, Ink::Glow] {
+            assert!(paint_for_motif_part(Style::Fill { ink, line: false }, "山洞", 200.0, "#000", Theme::Diagnostic, None).is_none());
+        }
+    }
 }

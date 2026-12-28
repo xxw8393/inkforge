@@ -1,0 +1,8 @@
+{"name":"大盗",
+ "match":["大盗","强盗"],
+ "base":"阿里巴巴",
+ "class":"character",
+ "palette":{"primary":"#7f1d1d","secondary":"#1f2937","skin":"#d9a066","hair":"#3b2a20","accent":"#b8860b","metal":"#d4a63a","dark":"#2a1d17","line":"#1c1412"},
+ "add":[
+   {"d":"M 0.722 0.635 C 0.80 0.58 0.84 0.48 0.815 0.37 C 0.80 0.46 0.77 0.55 0.705 0.615 Z","ink":"metal","slot":"weapon","before":"hand_l"},
+   {"d":"M 0.69 0.61 L 0.745 0.655 L 0.735 0.668 L 0.68 0.623 Z","ink":"dark","slot":"weapon","before":"hand_l"}]}

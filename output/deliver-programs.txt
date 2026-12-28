@@ -1,0 +1,113 @@
+# rev5 kept=true
+{
+  "request_id": "req-forest-001",
+  "revision": 4,
+  "commands": [
+    {
+      "op": "compose",
+      "layer": "背景",
+      "region": "背景区",
+      "origin": "model_guess",
+      "confidence": 0.9,
+      "locked": false,
+      "explanation": "在背景区右侧补充树林，使用等比模板并约束在区域内",
+      "parts": [
+        {
+          "name": "新树林",
+          "shape": "motif",
+          "label": "树林",
+          "hint": [550, 200, 650, 450]
+        }
+      ],
+      "relations": [
+        {
+          "rel": "inside",
+          "a": "新树林",
+          "b": "背景区",
+          "margin": 10
+        }
+      ]
+    }
+  ]
+}
+# 拒绝：Parse("compose 引用了未知部件 大山（关系只能引用部件名，不能用 label 或对象 id；可引用：新树林、背景区、背景区）")
+{
+  "request_id": "req_add_forest_001",
+  "revision": 4,
+  "commands": [
+    {
+      "op": "compose",
+      "layer": "背景",
+      "region": "背景区",
+      "origin": "model_guess",
+      "confidence": 0.9,
+      "locked": false,
+      "explanation": "在背景区右侧补充一处树林，与现有大山、乌龟等元素保持空间平衡，使用 motif 模板确保风格统一。",
+      "parts": [
+        {
+          "name": "新树林",
+          "shape": "motif",
+          "label": "树林",
+          "hint": [
+            550,
+            300,
+            650,
+            450
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "rel": "inside",
+          "a": "新树林",
+          "b": "背景区",
+          "margin": 20
+        },
+        {
+          "rel": "right_of",
+          "a": "新树林",
+          "b": "大山",
+          "min_gap": 30
+        }
+      ]
+    }
+  ]
+}
+# 拒绝：Unsatisfiable("新树林.模板固有比例(等比模板勿指定 aspect); 新树林 inside 背景区; inside(新树林,背景区)#0; right_of(新树林,背景区)#1; 新树林.尺寸非负")
+{
+  "request_id": "req-20240521-forest-add-01",
+  "revision": 4,
+  "commands": [
+    {
+      "op": "compose",
+      "layer": "背景",
+      "region": "背景区",
+      "origin": "model_guess",
+      "confidence": 0.9,
+      "locked": false,
+      "explanation": "在背景区右侧补充一处树林，与现有大山保持水平间距，避免遮挡前景角色",
+      "parts": [
+        {
+          "name": "新树林",
+          "label": "树林",
+          "shape": "motif",
+          "hint": [550, 180, 680, 480]
+        }
+      ],
+      "relations": [
+        {
+          "rel": "inside",
+          "a": "新树林",
+          "b": "背景区",
+          "margin": 20
+        },
+        {
+          "rel": "right_of",
+          "a": "新树林",
+          "b": "背景区",
+          "min_gap": 50
+        }
+      ]
+    }
+  ]
+}

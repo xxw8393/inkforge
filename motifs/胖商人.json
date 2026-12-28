@@ -1,0 +1,45 @@
+{
+ "name": "胖商人",
+ "match": [
+  "胖商人",
+  "商人",
+  "富商",
+  "胖子"
+ ],
+ "height": 1.72,
+ "base": "阿里巴巴",
+ "palette": {
+  "primary": "#7a3b6e",
+  "secondary": "#f5e6b8",
+  "accent": "#d4a63a",
+  "metal": "#f0c75e"
+ },
+ "transform": {
+  "robe+sash": {
+   "stretch": [
+    1.4,
+    1
+   ],
+   "pivot": [
+    0.5,
+    0.9
+   ]
+  },
+  "arm_l+hand_l": {
+   "move": [
+    -0.066,
+    0
+   ]
+  },
+  "arm_r+hand_r": {
+   "move": [
+    0.066,
+    0
+   ]
+  },
+  "head+beard+turban": {
+   "scale": 1.06,
+   "pivot": "neck"
+  }
+ }
+}

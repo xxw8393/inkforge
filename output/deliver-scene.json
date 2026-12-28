@@ -1,28 +1,27 @@
 {
   "revision": 5,
   "layers": ["default", "背景"],
+  "hidden_layers": [],
   "regions": [{"name":"背景区","min_x":200.000,"min_y":150.000,"max_x":700.000,"max_y":500.000}],
   "parameters": {
   },
   "objects": [
-    {"id": 1, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": false, "source_strokes": [4], "explanation": "直线拟合 rms=0.429，正交吸附=true"},
-    {"id": 2, "kind": "rect", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": false, "source_strokes": [2], "explanation": "闭合四边、直角容差 12° 内，按首边平方化重建角点"},
-    {"id": 3, "kind": "line", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": false, "source_strokes": [1], "explanation": "直线拟合 rms=0.440，正交吸附=true"},
-    {"id": 4, "kind": "ellipse", "layer": "default", "origin": "Geometric", "confidence": 1.00, "locked": false, "source_strokes": [3], "explanation": "Kåsa 圆拟合 rms/r=0.0189，累计转角=1.97π"},
-    {"id": 5, "kind": "semantic_instance", "layer": "default", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "用户手绘起点 + 用户点名"},
-    {"id": 6, "kind": "semantic_instance", "layer": "default", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "source_strokes": [], "explanation": "用户手绘起点 + 用户点名"},
-    {"id": 7, "kind": "semantic_instance", "layer": "背景", "origin": "ModelGuess", "confidence": 0.80, "locked": true, "source_strokes": [], "explanation": "Provider 推测：在兔子后面加大山和树林，保持已有对象不动；落到指定图层"},
-    {"id": 8, "kind": "semantic_instance", "layer": "背景", "origin": "ModelGuess", "confidence": 0.80, "locked": true, "source_strokes": [], "explanation": "Provider 推测：在兔子后面加大山和树林，保持已有对象不动；落到指定图层"},
-    {"id": 9, "kind": "semantic_instance", "layer": "背景", "origin": "ModelGuess", "confidence": 0.80, "locked": true, "source_strokes": [], "explanation": "Provider 推测：在兔子后面加大山和树林，保持已有对象不动；落到指定图层"},
-    {"id": 10, "kind": "semantic_instance", "layer": "背景", "origin": "ModelGuess", "confidence": 0.75, "locked": true, "source_strokes": [], "explanation": "Provider 意图：补树林；限定背景区"}
+    {"id": 1, "kind": "line", "layer": "default", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": false, "has_paint": false, "source_strokes": [1], "explanation": "直线拟合 rms=0.429，正交吸附=true"},
+    {"id": 2, "kind": "rect", "layer": "default", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": false, "has_paint": false, "source_strokes": [2], "explanation": "闭合四边、直角容差 12° 内，按首边平方化重建角点"},
+    {"id": 3, "kind": "line", "layer": "default", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": false, "has_paint": false, "source_strokes": [3], "explanation": "直线拟合 rms=0.440，正交吸附=true"},
+    {"id": 4, "kind": "ellipse", "layer": "default", "role": "Foreground", "origin": "Geometric", "confidence": 1.00, "locked": false, "has_paint": false, "source_strokes": [4], "explanation": "Kåsa 圆拟合 rms/r=0.0189，累计转角=1.97π"},
+    {"id": 5, "kind": "semantic_instance", "layer": "default", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "用户手绘起点 + 用户点名"},
+    {"id": 6, "kind": "semantic_instance", "layer": "default", "role": "Foreground", "origin": "UserSpecified", "confidence": 1.00, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "用户手绘起点 + 用户点名"},
+    {"id": 7, "kind": "semantic_instance", "layer": "背景", "role": "Background", "origin": "ModelGuess", "confidence": 0.80, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "Provider 推测：在兔子后面加大山和树林，保持已有对象不动；落到指定图层"},
+    {"id": 8, "kind": "semantic_instance", "layer": "背景", "role": "Background", "origin": "ModelGuess", "confidence": 0.80, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "Provider 推测：在兔子后面加大山和树林，保持已有对象不动；落到指定图层"},
+    {"id": 9, "kind": "semantic_instance", "layer": "背景", "role": "Background", "origin": "ModelGuess", "confidence": 0.80, "locked": true, "has_paint": false, "source_strokes": [], "explanation": "Provider 推测：在兔子后面加大山和树林，保持已有对象不动；落到指定图层"},
+    {"id": 10, "kind": "semantic_instance", "layer": "背景", "role": "Background", "origin": "ModelGuess", "confidence": 0.90, "locked": false, "has_paint": false, "source_strokes": [], "explanation": "在背景区右侧补充树林，使用等比模板并约束在区域内：新树林"}
   ],
   "audit": [
     {"revision": 1, "request_id": "seed-geometric-1", "action": "4 commands", "actor": "geometric-hotpath", "ok": true},
     {"revision": 2, "request_id": "user-semantic-2", "action": "3 commands", "actor": "geometric-hotpath", "ok": true},
     {"revision": 3, "request_id": "provider-refine-3", "action": "3 commands", "actor": "geometric-hotpath", "ok": true},
     {"revision": 4, "request_id": "deliver-region-3", "action": "1 commands", "actor": "deliver", "ok": true},
-    {"revision": 5, "request_id": "deliver-loop-4", "action": "1 commands", "actor": "deliver", "ok": true},
-    {"revision": 6, "request_id": "deliver-loop-5", "action": "1 commands", "actor": "deliver", "ok": true},
-    {"revision": 5, "request_id": "undo", "action": "undo", "actor": "user", "ok": true}
+    {"revision": 5, "request_id": "req-forest-001", "action": "1 commands", "actor": "deliver", "ok": true}
   ]
 }

@@ -21,6 +21,7 @@ fn out_dir() -> String {
 const TOOLS: &[&str] = &[
     "inkforge_inspect", "inkforge_prompt", "inkforge_apply", "inkforge_sketch", "inkforge_recognize", "inkforge_generate",
     "inkforge_displaylist", "inkforge_measure", "inkforge_csg", "inkforge_hull", "inkforge_render", "inkforge_effect", "inkforge_sphere", "inkforge_verify", "inkforge_deliver", "inkforge_undo", "inkforge_export",
+    "inkforge_motifs", "inkforge_vectorize", "inkforge_motif_preview",
 ];
 
 fn result(id: &str, text: &str) -> String {
@@ -56,21 +57,25 @@ fn tool_desc() -> String {
     s
 }
 
-struct Ctx { doc: Document, ex: Executor, last_downgrade: usize }
+struct Ctx { doc: Document, ex: Executor, last_downgrade: usize, motif_dir: Option<std::path::PathBuf> }
 
 fn inspect(c: &Ctx) -> String {
     let mut ids: Vec<_> = c.doc.objects.keys().copied().collect(); ids.sort_unstable();
     let objs: Vec<String> = ids.iter().map(|id| {
         let o = &c.doc.objects[id];
-        format!("{{\"id\":{},\"kind\":\"{}\",\"layer\":\"{}\",\"role\":\"{}\",\"origin\":\"{:?}\",\"confidence\":{:.2},\"locked\":{},\"has_paint\":{}}}",
-                id, o.element.kind(), o.layer, c.doc.role_of(&o.layer).as_str(),
+        let name = c.doc.names.iter().find(|(_, v)| **v == *id).map(|(k, _)| quote(k)).unwrap_or_else(|| "null".into());
+        format!("{{\"id\":{},\"name\":{},\"kind\":\"{}\",\"layer\":\"{}\",\"role\":\"{}\",\"origin\":\"{:?}\",\"confidence\":{:.2},\"locked\":{},\"has_paint\":{}}}",
+                id, name, o.element.kind(), o.layer, c.doc.role_of(&o.layer).as_str(),
                 o.origin, o.confidence, o.locked, o.paint.is_some())
     }).collect();
     let regs: Vec<String> = c.doc.regions.iter().map(|(n, b)|
         format!("{{\"name\":\"{}\",\"bbox\":[{:.1},{:.1},{:.1},{:.1}]}}",
                 n, b.min_x, b.min_y, b.max_x, b.max_y)).collect();
-    format!("{{\"revision\":{},\"layers\":{},\"regions\":[{}],\"objects\":[{}],\"downgrade_total\":{},\"audit\":{}}}",
-        c.doc.revision, quote(&c.doc.layers.join(",")), regs.join(","), objs.join(","), c.last_downgrade, c.doc.audit.len())
+    let rels: Vec<String> = c.doc.relations.iter()
+        .map(|r| format!("{{\"tag\":{},\"rel\":{}}}", quote(&r.tag), r.json)).collect();
+    format!("{{\"revision\":{},\"layers\":{},\"regions\":[{}],\"objects\":[{}],\"relations\":[{}],\"downgrade_total\":{},\"audit\":{}}}",
+        c.doc.revision, quote(&c.doc.layers.join(",")), regs.join(","), objs.join(","), rels.join(","),
+        c.last_downgrade, c.doc.audit.len())
 }
 
 fn labels(c: &Ctx) -> Vec<(u64, String)> {
@@ -88,9 +93,15 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
             let text = args.and_then(|a| a.get("batch")).and_then(|b| b.str())
                 .ok_or("缺 batch 参数（命令批次 JSON 文本）")?;
             let b = Batch::from_json(text).map_err(|e| e.to_string())?;
+            let before = c.doc.motif_defs.clone();
             match c.ex.apply(&mut c.doc, &b) {
-                Ok(r) => Ok(format!("{{\"ok\":true,\"revision\":{},\"changed\":[{}],\"escalated\":{}}}",
-                    r.revision, r.changed_objects.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","), r.escalated)),
+                Ok(r) => {
+                    let saved = crate::library::save_changed(c.motif_dir.as_deref(), &before, &c.doc.motif_defs);
+                    Ok(format!("{{\"ok\":true,\"revision\":{},\"changed\":[{}],\"escalated\":{},\"notes\":[{}],\"saved_motifs\":[{}]}}",
+                        r.revision, r.changed_objects.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","), r.escalated,
+                        r.notes.iter().map(|n| quote(n)).collect::<Vec<_>>().join(","),
+                        saved.iter().map(|p| quote(p)).collect::<Vec<_>>().join(",")))
+                }
                 Err(e) => Ok(format!("{{\"ok\":false,\"rejected\":{}}}", quote(&e.to_string()))),
             }
         }
@@ -259,9 +270,9 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
                     &RenderOptions { width: ww as u32, height: hh as u32, ..RenderOptions::default() },
                     c.last_downgrade,
                 )?;
-                Ok(format!("{{\"ok\":true,\"revision\":{},\"backend\":\"resvg\",\"file\":{},\"bytes\":{},\"svg_bytes\":{},\"objects\":{},\"dxf_lines\":{},\"traceability_ok\":{},\"consistent\":{},\"mismatch_ratio\":{:.5},\"gates\":{}}}",
+                Ok(format!("{{\"ok\":true,\"revision\":{},\"backend\":\"resvg\",\"file\":{},\"bytes\":{},\"svg_bytes\":{},\"objects\":{},\"dxf_lines\":{},\"traceability_ok\":{},\"consistent\":{},\"mismatch_ratio\":{:.5},\"gates\":{},\"aesthetics\":{}}}",
                     c.doc.revision, quote(&file), png.len(), svg.len(), c.doc.objects.len(),
-                    rep.dxf_lines, rep.traceability_ok, rep.consistent, rep.mismatch_ratio, rep.gates.to_json()))
+                    rep.dxf_lines, rep.traceability_ok, rep.consistent, rep.mismatch_ratio, rep.gates.to_json(), rep.aesthetics.to_json()))
             }
             #[cfg(not(feature = "resvg"))]
             { Ok(r#"{"ok":false,"unavailable":"需以 --features resvg 编译"}"#.into()) }
@@ -295,10 +306,10 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
                 let rep = render::resvg::verify_roundtrip_with_downgrade(
                     &c.doc, Viewport::of(&c.doc, 20.0), &opts, c.last_downgrade,
                 )?;
-                Ok(format!("{{\"ok\":{},\"revision\":{},\"svg_parsed\":{},\"svg_bytes\":{},\"ref_ink\":{:.5},\"svg_ink\":{:.5},\"mismatch_ratio\":{:.5},\"dxf_lines\":{},\"traceability_ok\":{},\"consistent\":{},\"gates\":{},\"backend\":{}}}",
+                Ok(format!("{{\"ok\":{},\"revision\":{},\"svg_parsed\":{},\"svg_bytes\":{},\"ref_ink\":{:.5},\"svg_ink\":{:.5},\"mismatch_ratio\":{:.5},\"dxf_lines\":{},\"traceability_ok\":{},\"consistent\":{},\"gates\":{},\"aesthetics\":{},\"backend\":{}}}",
                     rep.svg_parsed, c.doc.revision, rep.svg_parsed, rep.svg_bytes,
                     rep.ref_ink_coverage, rep.svg_ink_coverage, rep.mismatch_ratio,
-                    rep.dxf_lines, rep.traceability_ok, rep.consistent, rep.gates.to_json(), quote(rep.backend)))
+                    rep.dxf_lines, rep.traceability_ok, rep.consistent, rep.gates.to_json(), rep.aesthetics.to_json(), quote(rep.backend)))
             }
             #[cfg(not(feature = "resvg"))]
             { Ok(r#"{"ok":false,"unavailable":"需以 --features resvg 编译"}"#.into()) }
@@ -335,6 +346,38 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
                 Err(format!("未知 prompt 类型: {}（可选 manifest/plan/critique/repair）", kind))
             }
         }
+        "inkforge_motifs" => match args.and_then(|a| a.get("name")).and_then(|x| x.str()) {
+            Some(n) => motifs::find(n).map(|d| d.to_json()).ok_or_else(|| format!("模板库里没有「{}」", n)),
+            None => Ok(format!("{{\"motifs\":{}}}", crate::library::list_json())),
+        },
+        "inkforge_motif_preview" => {
+            let labels: Vec<String> = args.and_then(|a| a.get("labels")).and_then(|x| x.arr())
+                .map(|a| a.iter().filter_map(|v| v.str().map(String::from)).collect())
+                .or_else(|| args.and_then(|a| a.get("label")).and_then(|x| x.str()).map(|s| vec![s.to_string()]))
+                .ok_or("缺 labels（label 数组，如 [\"毛驴\", \"毛驴(pose=head_down)\"]）")?;
+            let name = args.and_then(|a| a.get("name")).and_then(|x| x.str()).unwrap_or("motif-preview");
+            let true_scale = args.and_then(|a| a.get("true_scale")).and_then(|x| x.bool()).unwrap_or(false);
+            match crate::library::preview(&labels, &out, name, true_scale) {
+                Ok((file, notes)) => Ok(format!("{{\"ok\":true,\"file\":{},\"notes\":[{}]}}", quote(&file),
+                    notes.iter().map(|n| quote(n)).collect::<Vec<_>>().join(","))),
+                Err(e) => Ok(format!("{{\"ok\":false,\"error\":{}}}", quote(&e))),
+            }
+        }
+        "inkforge_vectorize" => {
+            let a = args.ok_or("缺参数：path（参考图 PNG）、name（模板名）")?;
+            let path = a.get("path").and_then(|x| x.str()).ok_or("缺 path（参考图 PNG 路径）")?;
+            let name = a.get("name").and_then(|x| x.str()).ok_or("缺 name（新模板名）")?;
+            let opt = crate::library::trace_options(a.get("colors").and_then(|x| x.num()).map(|n| n as usize),
+                a.get("class").and_then(|x| x.str()), a.get("faces").and_then(|x| x.str()),
+                a.get("shadow").and_then(|x| x.bool()))?;
+            let save = if a.get("save").and_then(|x| x.bool()) == Some(false) { None } else { c.motif_dir.as_deref() };
+            match crate::library::vectorize(path, name, &opt, save) {
+                Ok((def, saved)) => Ok(format!("{{\"ok\":true,\"name\":{},\"parts\":{},\"saved\":{},\"define_motif\":{}}}",
+                    quote(&def.name), def.parts.len(),
+                    saved.map(|p| quote(&p.display().to_string())).unwrap_or_else(|| "null".into()), def.to_json())),
+                Err(e) => Ok(format!("{{\"ok\":false,\"error\":{}}}", quote(&e))),
+            }
+        }
         "inkforge_undo" => Ok(format!("{{\"ok\":{},\"revision\":{}}}", c.doc.undo(), c.doc.revision)),
         "inkforge_export" => {
             let kind = args.and_then(|a| a.get("format")).and_then(|x| x.str()).unwrap_or("scene");
@@ -360,7 +403,7 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
 }
 
 pub fn run() -> Result<(), String> {
-    let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "mcp-agent".into() }, last_downgrade: 0 };
+    let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "mcp-agent".into() }, last_downgrade: 0, motif_dir: crate::library::save_dir() };
     eprintln!("inkforge MCP stdio 服务已启动（工具：{}）", TOOLS.join(", "));
     let stdin = io::stdin();
     for line in stdin.lock().lines() {
@@ -414,8 +457,60 @@ mod tests {
     }
     #[test]
     fn inspect_and_labels() {
-        let c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0 };
+        let c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, motif_dir: None };
         assert!(parse(&inspect(&c)).is_ok());
         assert!(labels(&c).is_empty());
+    }
+
+    #[test]
+    fn inspect_lists_persistent_relations() {
+        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, motif_dir: None };
+        c.doc.relations.push(ink_core::RelationRecord {
+            tag: "on(毛驴,地面)#4@0".into(), json: r#"{"rel":"on","a":"毛驴","b":"地面"}"#.into() });
+        let j = parse(&inspect(&c)).unwrap();
+        let rels = j.get("relations").and_then(|x| x.arr()).unwrap();
+        assert_eq!(rels[0].get("tag").and_then(|x| x.str()), Some("on(毛驴,地面)#4@0"));
+        assert_eq!(rels[0].get("rel").and_then(|r| r.get("b")).and_then(|x| x.str()), Some("地面"));
+    }
+
+    #[test]
+    fn defined_motif_is_saved_to_library_and_listed() {
+        let dir = std::env::temp_dir().join(format!("inkforge-serve-lib-{}", std::process::id()));
+        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, motif_dir: Some(dir.clone()) };
+        let batch = r##"{"request_id":"m","revision":0,"commands":[{"op":"define_motif","motif":{"name":"服务测试灯笼","match":["灯笼"],"class":"prop",
+            "palette":{"primary":"#dc2626"},"parts":[{"ellipse":[0.5,0.5,0.4,0.45],"style":"fill","ink":"primary","line":true,"slot":"body"}]}}]}"##;
+        let args = parse(&format!("{{\"batch\":{}}}", quote(batch))).unwrap();
+        let r = parse(&call(&mut c, "inkforge_apply", Some(&args)).unwrap()).unwrap();
+        assert_eq!(r.get("ok").and_then(|x| x.bool()), Some(true), "{:?}", r);
+        let saved = r.get("saved_motifs").and_then(|x| x.arr()).unwrap();
+        assert_eq!(saved.len(), 1);
+        let text = std::fs::read_to_string(saved[0].str().unwrap()).unwrap();
+        assert_eq!(motifs::MotifDef::from_json(&text).unwrap().name, "服务测试灯笼");
+        let list = call(&mut c, "inkforge_motifs", None).unwrap();
+        assert!(list.contains("\"name\":\"服务测试灯笼\",\"builtin\":false"));
+        let one = parse(&format!("{{\"name\":{}}}", quote("服务测试灯笼"))).unwrap();
+        assert!(call(&mut c, "inkforge_motifs", Some(&one)).unwrap().contains("\"slot\":\"body\""));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "skia")]
+    #[test]
+    fn vectorize_tool_turns_a_png_into_a_usable_motif() {
+        let dir = std::env::temp_dir().join(format!("inkforge-vec-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut r = evidence::Raster::new(64, 64);
+        for y in 0..64 { for x in 0..64 {
+            let (dx, dy) = (x as f64 - 32.0, y as f64 - 36.0);
+            if dx * dx / 600.0 + dy * dy / 400.0 < 1.0 { r.set(x, y, [30, 120, 200]); }
+        } }
+        let png = dir.join("ref.png");
+        std::fs::write(&png, render::png::encode_rgb(&r)).unwrap();
+        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, motif_dir: Some(dir.clone()) };
+        let args = parse(&format!("{{\"path\":{},\"name\":\"矢量测试石\",\"colors\":2}}", quote(&png.display().to_string()))).unwrap();
+        let out = parse(&call(&mut c, "inkforge_vectorize", Some(&args)).unwrap()).unwrap();
+        assert_eq!(out.get("ok").and_then(|x| x.bool()), Some(true), "{:?}", out);
+        assert!(out.get("saved").and_then(|x| x.str()).is_some_and(|p| std::path::Path::new(p).exists()));
+        assert!(!motifs::is_placeholder("矢量测试石"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

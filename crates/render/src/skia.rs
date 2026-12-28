@@ -376,3 +376,10 @@ mod tests {
         assert!(ok); assert_eq!(name, "tiny-skia");
     }
 }
+
+/// 读 PNG 为非预乘 RGBA（参考图矢量化的输入）。
+pub fn load_png_rgba(path: &str) -> Result<(Vec<u8>, u32, u32), String> {
+    let pm = Pixmap::load_png(path).map_err(|e| format!("读取 PNG 失败 {}：{}", path, e))?;
+    let rgba = pm.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect();
+    Ok((rgba, pm.width(), pm.height()))
+}

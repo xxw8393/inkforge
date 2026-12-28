@@ -1,0 +1,2 @@
+{"jsonrpc": "2.0", "id": 1, "method": "initialize"}
+{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "inkforge_motif_preview", "arguments": {"labels": ["毛驴", "毛驴(pose=look_back)", "毛驴(pose=head_down)", "毛驴(head.rotate=-25)", "毛驴(rotate=15)", "毛驴(scale=0.7, 颜色=棕)", "阿里巴巴(pose=tilt+raise)", "指路人(颜色=绿)", "骆驼", "马(facing=left)", "金宝箱", "枫树"], "name": "effect-motif-tuning"}}}

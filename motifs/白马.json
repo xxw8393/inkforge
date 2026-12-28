@@ -1,0 +1,15 @@
+{
+ "name": "白马",
+ "match": [
+  "白马",
+  "white horse"
+ ],
+ "base": "马",
+ "palette": {
+  "primary": "#ece8e0",
+  "secondary": "#ffffff",
+  "hair": "#cfc6b8",
+  "line": "#5a5248",
+  "accent": "#2f6ea8"
+ }
+}

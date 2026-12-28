@@ -1,0 +1,96 @@
+{
+ "name": "高个卫兵",
+ "match": [
+  "卫兵",
+  "守卫",
+  "士兵",
+  "侍卫"
+ ],
+ "height": 2.0,
+ "base": "阿里巴巴",
+ "palette": {
+  "primary": "#8b2e2e",
+  "secondary": "#e8e0d0",
+  "accent": "#2f2f2f",
+  "hair": "#1c1410"
+ },
+ "add": [
+  {
+   "line": [
+    [
+     0.672,
+     0.02
+    ],
+    [
+     0.672,
+     0.975
+    ]
+   ],
+   "ink": "dark",
+   "w": 2.4,
+   "slot": "spear",
+   "before": "hand_r"
+  },
+  {
+   "through": [
+    [
+     0.672,
+     -0.04,
+     "矛尖",
+     0
+    ],
+    [
+     0.688,
+     0.03
+    ],
+    [
+     0.672,
+     0.06,
+     "矛根",
+     0
+    ],
+    [
+     0.656,
+     0.03
+    ]
+   ],
+   "ink": "metal",
+   "slot": "spear",
+   "before": "hand_r"
+  }
+ ],
+ "transform": {
+  "robe+sash+arm_l+arm_r+hand_l+hand_r": {
+   "stretch": [
+    0.85,
+    1
+   ],
+   "pivot": [
+    0.5,
+    0.6
+   ]
+  }
+ },
+ "poses": {
+  "walk": {
+   "transform": {
+    "arm_l+hand_l": {
+     "rotate": 10
+    },
+    "foot_r": {
+     "rotate": 16,
+     "move": [
+      0.006,
+      -0.004
+     ]
+    },
+    "foot_l": {
+     "move": [
+      -0.01,
+      0
+     ]
+    }
+   }
+  }
+ }
+}

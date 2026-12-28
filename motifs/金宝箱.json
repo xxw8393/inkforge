@@ -1,0 +1,13 @@
+{
+ "name": "金宝箱",
+ "match": [
+  "金宝箱",
+  "金箱"
+ ],
+ "base": "宝箱",
+ "palette": {
+  "primary": "#d9a93a",
+  "metal": "#8b5a2b",
+  "line": "#6a4a14"
+ }
+}

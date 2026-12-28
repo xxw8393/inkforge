@@ -1,0 +1,15 @@
+{"name":"岩石",
+ "height":1.5,
+ "match":["岩","石"],
+ "fit":"stretch",
+ "class":"terrain",
+ "faces":"front",
+ "palette":{"primary":"#8d8379","secondary":"#b5aca2","skin":"#d9a066","hair":"#3b2a20","accent":"#c0392b","metal":"#d4a63a","dark":"#2a1d17","line":"#4a443f"},
+ "parts":[
+  {"ellipse":[0.5,0.99,0.56,0.05],"ink":"shadow","line":false},
+  {"d":"M 0.02 1.00 L 0.08 0.55 L 0.30 0.20 L 0.62 0.12 L 0.88 0.35 L 0.98 0.80 L 0.98 1.00 Z","ink":"primary","slot":"rock"},
+  {"d":"M 0.62 0.12 L 0.88 0.35 L 0.98 0.80 L 0.98 1.00 L 0.60 1.00 L 0.66 0.50 Z","ink":"shade","line":false},
+  {"d":"M 0.08 0.55 L 0.30 0.20 L 0.62 0.12 L 0.40 0.42 Z","ink":"light","line":false},
+  {"d":"M 0.40 0.42 L 0.66 0.50 L 0.62 0.12","ink":"line","w":0.800000011920929},
+  {"d":"M 0.40 0.42 L 0.34 0.72 L 0.40 1.00","ink":"line","w":0.800000011920929},
+  {"d":"M 0.20 0.70 L 0.26 0.80","ink":"shade"}]}

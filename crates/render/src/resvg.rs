@@ -6,6 +6,7 @@
 
 use crate::RenderOptions;
 use evidence::Viewport;
+use exporters::aesthetics::{self, AestheticReport};
 use exporters::gates::{self, HardGateReport};
 use exporters::ir::{self, Theme};
 use ink_core::{Document, Element, RenderPurpose};
@@ -34,6 +35,8 @@ pub struct SvgVerifyReport {
     pub dxf_lines: usize,
     pub traceability_ok: bool,
     pub gates: HardGateReport,
+    /// 软指标：构图 / 明暗 / 色彩评分与修改建议（不影响 consistent）
+    pub aesthetics: AestheticReport,
     pub consistent: bool,
     pub backend: &'static str,
 }
@@ -116,6 +119,8 @@ pub fn verify_roundtrip_with_downgrade(
         Some((&ref_rgba, opts.width, opts.height)),
     );
 
+    let aesthetics = aesthetics::evaluate(doc, &full_ops, vp_bb, Some((&ref_rgba, opts.width, opts.height)));
+
     let consistent = mismatch_ratio < 0.005
         && text_parsed
         && traceability_ok
@@ -135,6 +140,7 @@ pub fn verify_roundtrip_with_downgrade(
         dxf_lines,
         traceability_ok,
         gates: gate_rep,
+        aesthetics,
         consistent,
         backend: "resvg+tiny-skia+dxf",
     })

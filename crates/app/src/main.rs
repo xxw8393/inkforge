@@ -9,6 +9,7 @@
 mod canvas;
 mod displaylist;
 mod flow;
+mod library;
 mod pipeline;
 mod repl;
 mod serve;
@@ -315,7 +316,47 @@ fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let out_owned = std::env::var("INKFORGE_OUT").unwrap_or_else(|_| "output".into());
     let out = out_owned.as_str();
+    library::load();
     let r: Result<(), String> = match args.get(1).map(|s| s.as_str()) {
+        Some("motifs") => {
+            match args.get(2) {
+                Some(n) => match motifs::find(n) {
+                    Some(d) => println!("{}", d.to_json()),
+                    None => return Err(format!("模板库里没有「{}」", n)),
+                },
+                None => println!("{}", library::list_json()),
+            }
+            Ok(())
+        }
+        Some("preview") => {
+            let labels: Vec<String> = args[2..].iter().filter(|a| !a.starts_with("--")).cloned().collect();
+            let name = args.iter().position(|a| a == "--name").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "motif-preview".into());
+            let labels: Vec<String> = labels.into_iter().filter(|l| *l != name).collect();
+            let (file, notes) = library::preview(&labels, out, &name, args.iter().any(|a| a == "--true-scale"))?;
+            println!("预览：{}", file);
+            for n in notes { println!("  {}", n); }
+            Ok(())
+        }
+        Some("bake") => {
+            let out = args.iter().position(|a| a == "--out").and_then(|i| args.get(i + 1)).map(std::path::PathBuf::from)
+                .or_else(library::baked_dir).ok_or("找不到工程预置目录 motifs/")?;
+            let files = library::bake(&out)?;
+            println!("成品 {} 个文件 → {}", files.len(), out.display());
+            Ok(())
+        }
+        Some("vectorize") => match (args.get(2), args.get(3)) {
+            (Some(png), Some(name)) => {
+                let flag = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).map(|s| s.as_str());
+                let opt = library::trace_options(flag("--colors").and_then(|s| s.parse().ok()), flag("--class"), flag("--faces"),
+                    args.iter().any(|a| a == "--no-shadow").then_some(false))?;
+                let (def, path) = library::vectorize(png, name, &opt, library::save_dir().as_deref())?;
+                println!("矢量化完成：「{}」{} 个部件{}", def.name, def.parts.len(),
+                    path.map(|p| format!("，已存入模板库 {}", p.display())).unwrap_or_default());
+                println!("{}", def.to_json());
+                Ok(())
+            }
+            _ => Err("用法: inkforge vectorize <参考图.png> <模板名> [--colors N] [--class prop|character|...] [--faces right|left|front] [--no-shadow]".into()),
+        },
         Some("demo") => demo(out).map(|_| ()),
         Some("validate") => validate(out),
         Some("pipeline") => pipeline::run(out),
@@ -455,7 +496,11 @@ fn main() -> Result<(), String> {
                       inkforge render [FILE] [W H]  渲染为 PNG（默认零依赖后端）\n  \
                       inkforge validate   固定测试集门禁\n  \
                       inkforge repl       交互画布\n  \
-                      inkforge run FILE   执行外部 provider 产出的命令批次
+                      inkforge run FILE   执行外部 provider 产出的命令批次\n  \
+                      inkforge motifs [NAME]  模板库摘要 / 单个模板 JSON\n  \
+                      inkforge vectorize PNG NAME  参考图矢量化为新模板（需 skia）\n  \
+                      inkforge preview LABEL... [--true-scale]  模板并排预览（如 \"毛驴(pose=head_down)\"；--true-scale 按标称身高同比例）\n  \
+                      inkforge bake [--out DIR]  预置模板烘焙成品：独立 JSON + 缩略图 + 同比例总览（默认 motifs/成品/）
                         inkforge displaylist FILE  画布导出的 DisplayList IR → 命令批次（含降级报告）", render::active_backend_name());
             Ok(())
         }

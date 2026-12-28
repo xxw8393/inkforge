@@ -1,0 +1,12 @@
+{
+ "name": "指路人",
+ "match": [
+  "指路"
+ ],
+ "base": "阿里巴巴",
+ "transform": {
+  "arm_r+hand_r": {
+   "rotate": -70
+  }
+ }
+}

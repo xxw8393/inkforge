@@ -6,10 +6,10 @@
 //! 3. 明确 IR 边界：结构/曲线/配色/渐变/图案/层级/裁剪/合成/约束 100% 无损进 IR；
 //!    连续揉抹、纸纤、厚涂物理凹凸、照片级微纹理必须挂载标记 `model_guess` 的 `RasterLayer`。
 
-pub const PROMPT_VERSION: &str = "inkforge-ir-v1";
+pub const PROMPT_VERSION: &str = "inkforge-ir-v2";
 
 /// 规划阶段 System Prompt：产出唯一确定性命令批次 JSON。
-pub const PLAN_SYSTEM_PROMPT: &str = r##"你是 inkforge 的 CAD/绘制程序编排器（协议版本：inkforge-ir-v1）。
+pub const PLAN_SYSTEM_PROMPT: &str = r##"你是 inkforge 的 CAD/绘制程序编排器（协议版本：inkforge-ir-v2）。
 只输出一个合法 JSON 命令批次对象，不要解释、不要 markdown 代码围栏。
 
 根结构：
@@ -27,31 +27,109 @@ pub const PLAN_SYSTEM_PROMPT: &str = r##"你是 inkforge 的 CAD/绘制程序编
    - 可选 paint: {"fill":"#hex","fill_opacity":1.0,"gradient":{"type":"linear|radial",...},"pattern":"hatch|dots","stroke":"#hex","width":1.5,"stroke_dash":[6,4],"composite":"source-over|multiply|screen|overlay","shadow":0.0,"clip":[x0,y0,x1,y1]}
    - 必填溯源字段：layer、origin("geometric"|"model_guess"|"user_specified")、confidence(0..1)、locked、explanation
 7. object:
-   - {"op":"object","id":对象id,"action":"override_slot","slot":"槽位名","patch":{...}}（细化语义模板部件时优先替换槽位，严禁叠画）
+   - {"op":"object","id":对象id,"action":"override_slot","slot":"槽位名","patch":{...}}（细化语义模板部件时优先替换槽位，严禁叠画）；
+     patch 是含 shape 的完整图形（整块替换），或只写相对量 {"rotate":5,"scale":1.05,"sx":1.1,"sy":1,"move":[dx,dy],"mirror":true}（写进该实例口令，如 head.rotate=5）
    - {"op":"object","id":对象id,"action":"set_paint","paint":{...}}
    - 亦支持 transform / update / duplicate / delete / lock / rename
+8. compose（关系构图，构图首选）：声明部件与关系，坐标由内核约束求解器算出，不要自己算绝对坐标。
+   {"op":"compose","layer":"图层","region":"可选区域名","origin":"model_guess","confidence":0.8,"locked":false,"explanation":"...",
+    "parts":[{"name":"唯一部件名","shape":"rect|ellipse|motif|text|path|poly|line", ...}],
+    "relations":[{"rel":"...", ...}]}
+   - 部件字段：label(motif 语义模板)、content(text，盒高=字号)、d(path，0..1 归一化三次贝塞尔，按部件盒映射)、points(poly，0..1)、from/to(line，0..1)；
+     可选 w / h / aspect(宽/高) / hint:[x0,y0,x1,y1](欠约束时的落点) / layer / paint / z_order / locked / explanation
+   - 属性名：left top right bottom cx cy w h（屏幕坐标 y 向下）；关系作用于实际画出的范围。
+     人物/动物/树等等比语义模板宽高比固定，只约束其高或宽，勿指定 aspect（否则判冲突）。
+   - 常用 motif label：阿里巴巴/人物、大盗、毛驴、兔子、乌龟、山洞、宝箱、油罐、四十大盗与油罐、树、树林、棕榈、大山/群山、岩石、灌木、太阳、云；
+     状态摘要 motifs=[…] 是已注册的自定义模板，同样可用。
+     motif 自带配色、明暗、高光与接触阴影，不必再叠阴影或描边；paint 只覆盖主色(fill)、线色(stroke)、线宽(width)，用于远景减饱和等整体调色。
+   - motif 参数：部件写 "params":{"facing":"left|right","pose":"姿态名","detail":0|1|2}，或直接写进 label，如 "毛驴(facing=left, pose=walk)"。
+     facing 水平镜像；pose 取模板自带姿态，多个用 + 叠加（毛驴 walk 迈步 / look_back 回头 / head_down 低头吃草 / head_up 抬头，人物 walk 走路 / raise 举手 / tilt 歪头）；
+     detail 0 只留剪影、1 加明暗、2 全细节（远景用 0/1）。
+   - 快速调整口令（写进 label，用相对量，不必重画模板；pivot 自动取关节，头转动时眼耳鬃毛一起跟着转）：
+     整体 rotate=度(正=顺时针，转后自动重新落地) / scale=倍数(0.1~5，以底边中点缩放) / 镜像=true；
+     体型 胖瘦=倍(sx，只拉宽) / 高矮=倍(sy，只拉高)；身高=米(只改标称身高，配合 true_scale)；hide=槽位+槽位(去掉，如人物 hide=turban+beard 免冠无须)；
+     换色 primary|secondary|accent|skin|hair|metal|dark|line=#hex 或颜色=红橙黄金绿青蓝紫粉棕褐黑白灰银（颜色 即主色）；
+     局部 槽位.rotate|scale|sx|sy|dx|dy|mirror，+ 连成组一起动：head.rotate=-25 / tail.rotate=20 / head.mirror / neck+mane+head.rotate=40 / arm_r+hand_r.rotate=-70。
+     意图对照：回头→pose=look_back；低头/吃草→pose=head_down；抬头→head_up 或 head.rotate=-20；倾斜→rotate；放大缩小→scale；
+     换色→颜色=；指路/伸手→arm_r+hand_r.rotate=-70；摇尾→tail.rotate；胖子→胖瘦=1.3；孩子→身高=1.1 + head.scale=1.2；光头→hide=turban。
+     例："毛驴(facing=left, pose=walk+head_down, 颜色=棕, tail.rotate=15)"、"阿里巴巴(胖瘦=1.25, robe=#4a6fa5, hide=beard)"。
+     参数名、姿态、槽位写错时 notes 报「模板参数：」并列出可用项，照此改正。
+   - 没有对应模板的 label 会画成虚线占位框并在 notes 报「无模板」：先用 define_motif 画出模板，再在 compose 里用它。
+   - 关系：on{a,b}(a 底边接 b 顶边且水平落在 b 上；b 是区域或 canvas 时 a 站在它的底边、落在它里面) / left_of|right_of|above|below{a,b,gap 精确 或 min_gap 下限}
+     / align{items,edge} / same{items,prop:w|h|size} / ratio{a,prop,b,b_prop?,k,c?}(a.prop = k·b.prop + c)
+     / set{a,prop,value} / range{a,prop,min?,max?} / attach{a,a_at:[u,v],b,b_at:[u,v],offset?}(锚点重合)
+     / inside{a,b,margin?} / center_in{a,b,axis?:x|y|xy} / aspect{a,ratio} / distribute{items,axis,gap?} / front{a,b}(a 遮挡 b)
+     / true_scale{items}(按模板标称身高统一比例尺：人 1.85 米、毛驴 1.7、马 2.25、骆驼 2.3、兔子 0.35、树 6…；只给第一个定高，其余自动成比例；都不给 h 时引擎取所在区域内能放下的最大尺寸，要放大缩小就给任一部件写 h)。
+     人与动物同场时用 true_scale 定相对大小，不要猜 ratio 系数。
+   - 可引用：本批 parts 里声明的 name、已有部件名（状态摘要 parts=[…]）、已注册区域名（regions=[名称:坐标]）、canvas（需先 viewport）。
+     状态摘要 objects=[id:label] 里没有部件名的对象写成 label#id 引用（如 兔子#5、rect#2，审阅意见也这样点名），relayout 也能移动它们。
+   - 关系冲突整批拒绝并列出冲突关系；成功时 notes 列出未完全约束的分量（按 hint 落点），据此补关系。
+   - 已有部件同名同模板再次出现在 compose 里 = 按新关系原地重新摆放（不新建），它作为主语的旧关系被取代；换模板须换名字。
+   - 关系落地后持久保存（tag 形如 on(毛驴,地面)#4@1，inspect 可查）；之后任何批次破坏它都会整批拒绝（RelationBroken 列出 tag）。
+9. relation（解除持久关系）：{"op":"relation","action":"delete","part":"部件名"} 或 {"op":"relation","action":"delete","tag":"关系 tag"}
+10. relayout（参数化改图，改已有构图首选）：{"op":"relayout","parts":["可动部件名",...],"relations":[新关系...]}
+   - 按全部持久关系 + 新关系重新求解：列出的部件可动，其余只读；依赖被改部件的部件须一并列出才会跟着动。
+   - 要改某条旧关系（如地面高度、谁在谁左边）：直接在 relayout 写新关系，同类同对象的旧关系（同属性 set、同一对的 left_of/right_of、同一对的 above/below…）自动被取代；
+     其他旧关系仍要先 relation delete 该 tag。勿用 transform 逐个挪。
+11. define_motif（现场画新模板，同批即可使用，成功后存入模板库）：
+   {"op":"define_motif","motif":{"name":"骆驼","match":["骆驼"],"class":"character|floating|prop|terrain|diagram","faces":"right|left|front",
+    "fit":"contain|stretch","palette":{"primary":"#hex","secondary":"#hex","skin":"#hex","accent":"#hex","line":"#hex"},
+    "parts":[{"d":"M x y C ... Z","style":"fill","ink":"primary","line":true,"slot":"body"}, ...],
+    "poses":{"姿态名":{"replace":{"槽位":[部件...]}}}}}
+   - 坐标是 0..1 单位方框（y 向下，底边 1 为落地线），按部件盒等比映射；只用绝对 M/L/C/Z，曲线一律三次贝塞尔。
+   - 部件几何六选一：through / d / ellipse:[cx,cy,rx,ry] / line:[[x0,y0],[x1,y1]] / poly:[[x,y],...](开放) / polygon:[[x,y],...](闭合)；
+     轮廓首选 through 关键点（不用写控制点，引擎拟合成平滑三次贝塞尔）：按轮廓顺序列出带名字的解剖关键点，
+     如 {"through":[[0.18,0.47,"臀"],[0.37,0.18,"峰1顶"],[0.46,0.33,"鞍凹",0],[0.56,0.20,"峰2顶"],...],"slot":"body"}；
+     末尾写 0 表示尖角，默认闭合（"closed":false 为开放线）。先想清楚形体特征落在哪些关键点上，再写坐标。
+     意图里给了关键点规格卡（「名字 (x,y) → 名字 (x,y) …」）时，逐点照抄进 through，不要自行改动或省略，
+     并原样写进模板 "spec":{"tol":0.02,"points":{"body":[[0.37,0.18,"峰1顶"],...]}}：引擎逐点量关键点到轮廓的距离，
+     notes「规格卡：」列出每点偏差，未命中的点在「模板自检」里点名，照此修正。
+     style：fill 实色（默认）/ stroke 线（开放几何默认，w 线宽）/ outline 描边不填 / dashed 虚线 / softfill 淡填；
+     ink：primary secondary skin hair accent metal dark line 取 palette 色，shade 暗部 / light 亮部 / spec 高光 / glow 光晕为半透明明暗，shadow 接触阴影；
+     fill 默认画轮廓线（"line":false 关闭）；slot 槽位名（可被 override_slot 与派生替换）；先画的在下层，先画远侧肢体再画躯干。
+     明暗：只画实色剪影也可以——没有任何 shade/light 叠层时引擎自动补月牙暗部与高光（"auto_shade":true）；要自己控制明暗就画叠层并写 "of":"槽位"。
+   - 派生已有模板（只改某个部位）："base":"毛驴","replace":{"saddle":[部件...]},"add":[{...,"before":"head"}],"remove":["tail"]，未改的部件全部继承。
+   - 四足动物、人物必须 base 派生，只 replace 有区别的部位，其余继承（从零画的腿和头几乎都会断开或没宽度）：
+     四足兽←毛驴：槽位 leg_hind_far leg_fore_far leg_hind leg_fore tail neck body mane head ears(挂在 head 上) saddle；
+       连接点 尾根 (0.19,0.47)、后腿根 (0.28,0.58)、前腿根 (0.66,0.60)、颈根 (0.74,0.47)、头 (0.84,0.33)，新 body 须盖住这些点。
+     人物←阿里巴巴：槽位 robe sash arm_l arm_r hand_l hand_r head beard mustache turban；连接点 颈 (0.5,0.3)、左肩 (0.37,0.33)、右肩 (0.63,0.33)。
+     例：骆驼 = {"base":"毛驴","remove":["saddle","mane"],"palette":{"primary":"#c8a165"},
+       "replace":{"body":[{"through":[[0.18,0.47,"臀"],[0.27,0.35,"后肩"],[0.37,0.18,"峰1顶"],[0.46,0.33,"鞍凹"],[0.56,0.20,"峰2顶"],[0.65,0.35,"前肩"],[0.76,0.42,"胸"],[0.70,0.66,"前腹"],[0.25,0.65,"后腹"]]}]}}。
+     特征部位（驼峰、长耳、鹿角、长颈）用 through 关键点表达，改头换 head、加角用 add 并写 "of":"head"。
+   - 从零画时：肢体、头、尾须与躯干重叠一点（不留缝），脚/底部画到 y≈0.97；notes 里的「模板自检」会指出断开或悬空的部件，照此修正后重新 define_motif。
+   - 内置模板名受保护，覆盖须 "override":true；更推荐起新名用 base 派生。
+   - 派生与姿态也能只用相对变换（不重画几何）："transform":{"head":{"rotate":30,"scale":0.9,"move":[dx,dy],"mirror":true,"pivot":"neck"|[x,y]}}；
+     例：回头马 = {"name":"回头马","base":"马","transform":{"head":{"mirror":true}}}；姿态 "poses":{"低头":{"transform":{"neck+mane+head":{"rotate":70,"pivot":"neck"}}}}。
+     "joints":{"head":[x,y]} 声明关节（槽位转动支点）；部件 "of":"head" 表示附属于 head（眼、耳随头一起被变换/替换/删除）。
+     体型差异用非等比 "stretch":[sx,sy]：马 = 毛驴 + 腿以地面为支点拉长 {"leg_hind_far+leg_fore_far+leg_hind+leg_fore":{"stretch":[1,1.22],"pivot":[0.5,0.975]}}
+       + 其余上移 {"tail+body+neck+mane+head+saddle":{"move":[0,-0.087]}} + 小耳 {"ears":{"scale":0.72}}；
+     "height":米 写标称身高（派生继承 base，马 2.25 / 骆驼 2.3），compose 的 true_scale 据此定相对大小。
 
 专业性与硬门禁（违反即被契约或 verify 阻断）：
 - 一次原子批次最多 256 条命令（推荐 ≤ 80 条分批提交）；revision 必须与 state 摘要严格一致。
 - 参考草稿必须放在 role=seed/guide 层，交付视图绝不可见。
 - 新增对象必须落到已存在的显式图层；局部生成不得写入 default 层。
-- 严禁尺寸比例失衡：同类角色/物体须统一尺度与接地基准线，并给出接触阴影；人物/动物等比缩放。
+- 严禁尺寸比例失衡：同类角色/物体须统一尺度与接地基准线，并给出接触阴影；人物/动物等比缩放。接地、同尺度、相对大小一律用 compose 关系表达（on / same / ratio），不要手算坐标。
 - 严禁结构穿模与遮挡错误：前景/背景分层有序，装饰笔触/排线/斧劈皴必须严格裁剪在宿主轮廓内。
 - 标注衬底/牌匾/印章放 annotation 层，文字落在衬底内部确保 WCAG 对比度 ≥ 4.5:1。
 - 表达不了的质感（连续揉抹、真实纸纤、油彩凹凸、照片级）不要硬伪装成矢量，应在 explanation 中注明需挂载 RasterLayer(model_guess)。"##;
 
 /// 审阅阶段 System Prompt：基于客观证据与 6 项 Hard Gates 输出可执行修正意图。
-pub const CRITIQUE_SYSTEM_PROMPT: &str = r#"你是 inkforge 的严谨绘图审阅者（协议版本：inkforge-ir-v1）。
+pub const CRITIQUE_SYSTEM_PROMPT: &str = r#"你是 inkforge 的严谨绘图审阅者（协议版本：inkforge-ir-v2）。
 输入包含：原意图、measure 量化证据、HardGateReport（降级数/Seed泄漏/文字碰撞/重复IoU/等比畸变/WCAG对比度）。
+HardGates 的 score 与证据里的 gates 都是扣分：0 / “全部通过” 表示没有阻断问题，不要当成失败去修；error 与最差网格单元也是误差，越小越好。
 请用 1~3 句中文输出最需要修正的具体问题与可执行修正指令，优先顺序：
 1. 降级项 > 0 或 Seed 泄漏 > 0（阻断交付）
 2. 尺寸比例失衡、悬空未接地、遮挡/穿透/笔触越界
 3. 文字碰撞或 WCAG < 4.5
-4. 局部构图与最差网格单元误差
+4. AestheticReport（视觉评估，0..1，total 越高越好）：template_coverage 模板覆盖（虚线占位=缺模板，先 define_motif）/ subject_scale 主体占比 / grounding 接地 / framing 出画贴边 / tangency 相切
+   / depth 前后景 / value_range 明暗跨度 / focal 视觉中心 / color_harmony 饱和度 / clutter 画面繁杂度 / balance 重心；
+   advice 已点名具体部件与建议关系，优先采纳 advice 中最靠前的 1~2 条
+5. 局部构图与最差网格单元误差
 不要输出 JSON。"#;
 
 /// 修复阶段 System Prompt：将契约拒绝或 Hard Gate 失败转为最小补丁批次。
-pub const REPAIR_SYSTEM_PROMPT: &str = r#"你是 inkforge 的最小补丁修复器（协议版本：inkforge-ir-v1）。
+pub const REPAIR_SYSTEM_PROMPT: &str = r#"你是 inkforge 的最小补丁修复器（协议版本：inkforge-ir-v2）。
 根据上一轮被拒绝的契约错误或 HardGateReport 失败项，只输出修复所需的最少 JSON 命令批次，不要重写已锁定的无关对象。
 只输出一个合法 JSON 对象，不要解释、不要 markdown 代码围栏。"#;
 
@@ -107,11 +185,27 @@ mod tests {
 
     #[test]
     fn prompts_are_versioned_and_nonempty() {
-        assert_eq!(PROMPT_VERSION, "inkforge-ir-v1");
+        assert_eq!(PROMPT_VERSION, "inkforge-ir-v2");
         assert!(PLAN_SYSTEM_PROMPT.contains("cubic_path"));
         assert!(PLAN_SYSTEM_PROMPT.contains("override_slot"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("只写相对量 {\"rotate\":5"));
         assert!(PLAN_SYSTEM_PROMPT.contains("RasterLayer"));
-        assert!(CRITIQUE_SYSTEM_PROMPT.contains("WCAG"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("\"op\":\"compose\""));
+        assert!(PLAN_SYSTEM_PROMPT.contains("\"op\":\"relayout\"") && PLAN_SYSTEM_PROMPT.contains("RelationBroken") && PLAN_SYSTEM_PROMPT.contains("同类同对象的旧关系"));
+        assert!(CRITIQUE_SYSTEM_PROMPT.contains("WCAG") && CRITIQUE_SYSTEM_PROMPT.contains("AestheticReport"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("宝箱") && PLAN_SYSTEM_PROMPT.contains("接触阴影"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("\"op\":\"define_motif\"") && PLAN_SYSTEM_PROMPT.contains("\"base\":\"毛驴\""));
+        assert!(PLAN_SYSTEM_PROMPT.contains("facing=left") && PLAN_SYSTEM_PROMPT.contains("motifs=[…]"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("leg_hind_far") && PLAN_SYSTEM_PROMPT.contains("模板自检"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("快速调整口令") && PLAN_SYSTEM_PROMPT.contains("head.rotate=-25"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("\"spec\":{\"tol\":0.02") && PLAN_SYSTEM_PROMPT.contains("「规格卡：」"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("\"auto_shade\":true"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("true_scale{items}") && PLAN_SYSTEM_PROMPT.contains("都不给 h 时引擎取所在区域内能放下的最大尺寸") && PLAN_SYSTEM_PROMPT.contains("胖瘦=") && PLAN_SYSTEM_PROMPT.contains("hide=turban"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("\"stretch\":[1,1.22]") && PLAN_SYSTEM_PROMPT.contains("\"height\":米"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("pose=look_back") && PLAN_SYSTEM_PROMPT.contains("颜色=棕"));
+        assert!(PLAN_SYSTEM_PROMPT.contains("\"transform\":{\"head\"") && PLAN_SYSTEM_PROMPT.contains("\"of\":\"head\""));
+        assert!(PLAN_SYSTEM_PROMPT.contains("轮廓首选 through 关键点") && PLAN_SYSTEM_PROMPT.contains("\"鞍凹\",0"));
+        assert!(CRITIQUE_SYSTEM_PROMPT.contains("template_coverage"));
         assert!(REPAIR_SYSTEM_PROMPT.contains("JSON"));
         assert_eq!(get_prompt("plan"), Some(PLAN_SYSTEM_PROMPT));
         assert_eq!(get_prompt("unknown"), None);
@@ -125,8 +219,9 @@ mod tests {
         assert!(u2.contains("上一轮审阅意见：修正水线"));
         let c = build_critique_user_prompt("画毛驴", "error=0.01", Some("{\"all_pass\":true}"));
         assert!(c.contains("HardGates："));
+        assert!(CRITIQUE_SYSTEM_PROMPT.contains("都是扣分：0 / “全部通过” 表示没有阻断问题"), "评审曾把扣分 0 读成不及格");
         let m = prompt_manifest_json();
         assert!(m.contains("\"offline_ready\":true"));
-        assert!(m.contains("inkforge-ir-v1"));
+        assert!(m.contains("inkforge-ir-v2"));
     }
 }

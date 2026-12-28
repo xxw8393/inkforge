@@ -1,0 +1,13 @@
+{
+ "name": "老人",
+ "match": [
+  "老人",
+  "老者"
+ ],
+ "base": "阿里巴巴",
+ "palette": {
+  "primary": "#7c7466",
+  "hair": "#e8e4dc",
+  "accent": "#5a6b7a"
+ }
+}

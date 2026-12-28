@@ -6,3 +6,5 @@ license.workspace = true
 
 [dependencies]
 ink-core = { path = "../ink-core" }
+kernels = { path = "../kernels" }
+motifs = { path = "../motifs" }

@@ -26,3 +26,4 @@ kernels = { path = "../kernels" }
 mesh3d = { path = "../mesh3d" }
 exporters = { path = "../exporters" }
 render = { path = "../render" }
+motifs = { path = "../motifs" }

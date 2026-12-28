@@ -1,0 +1,15 @@
+{"name":"灌木",
+ "height":1.2,
+ "match":["灌木","草丛"],
+ "fit":"stretch",
+ "class":"terrain",
+ "faces":"front",
+ "palette":{"primary":"#5a9a46","secondary":"#8bc34a","skin":"#d9a066","hair":"#3b2a20","accent":"#c0392b","metal":"#d4a63a","dark":"#2a1d17","line":"#2c4a22"},
+ "parts":[
+  {"ellipse":[0.5,0.99,0.56,0.05],"ink":"shadow","line":false},
+  {"d":"M 0.02 1.00 C 0.00 0.80 0.08 0.62 0.20 0.62 C 0.22 0.40 0.42 0.32 0.52 0.46 C 0.60 0.28 0.84 0.32 0.84 0.54 C 0.96 0.56 1.00 0.78 0.98 1.00 Z","ink":"primary","slot":"body"},
+  {"d":"M 0.02 1.00 C 0.01 0.92 0.03 0.86 0.06 0.82 C 0.30 0.90 0.70 0.90 0.985 0.84 C 0.99 0.90 0.99 0.95 0.98 1.00 Z","ink":"shade","line":false},
+  {"ellipse":[0.36,0.52,0.08,0.05],"ink":"light","line":false},
+  {"ellipse":[0.68,0.44,0.07,0.045],"ink":"light","line":false},
+  {"d":"M 0.20 0.74 C 0.24 0.70 0.28 0.70 0.31 0.73","ink":"shade"},
+  {"d":"M 0.56 0.66 C 0.60 0.62 0.64 0.62 0.67 0.65","ink":"shade"}]}

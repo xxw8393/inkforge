@@ -1,0 +1,12 @@
+{
+ "name": "雪山",
+ "match": [
+  "雪山"
+ ],
+ "base": "大山",
+ "palette": {
+  "primary": "#dfe7ef",
+  "secondary": "#ffffff",
+  "line": "#7d8fa3"
+ }
+}

@@ -61,6 +61,8 @@ name = "commands"
 version = "0.1.0"
 dependencies = [
  "ink-core",
+ "kernels",
+ "motifs",
 ]
 
 [[package]]
@@ -196,6 +198,7 @@ dependencies = [
  "ink-core",
  "kernels",
  "mesh3d",
+ "motifs",
  "providers",
  "recognizers",
  "render",
@@ -267,6 +270,9 @@ dependencies = [
 [[package]]
 name = "motifs"
 version = "0.1.0"
+dependencies = [
+ "ink-core",
+]
 
 [[package]]
 name = "num-traits"
@@ -302,6 +308,7 @@ version = "0.1.0"
 dependencies = [
  "commands",
  "ink-core",
+ "motifs",
 ]
 
 [[package]]

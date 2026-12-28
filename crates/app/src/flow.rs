@@ -8,7 +8,7 @@ use kernels::tree::FeatureTree;
 use mesh3d::step::{solid_from_profile, to_step, verify_roundtrip, VerifyStatus};
 use providers::critic::{run_loop, LocalCritic};
 use providers::http::CurlProvider;
-use providers::{plan_with_fallback, state_summary, LlmProvider, LocalProvider, ProviderError};
+use providers::{plan_with_fallback, state_summary_ex, LlmProvider, LocalProvider, ProviderError};
 use std::cell::RefCell;
 use std::fmt::Write as _;
 
@@ -39,9 +39,10 @@ pub fn run(out: &str) -> Result<(), String> {
     let mut doc = demo(out)?;
     let ex = Executor { actor: "deliver".into() };
     let provider = DeliveryProvider { cloud: CurlProvider::default(), local: LocalProvider, critic: LocalCritic };
-    let cloud_ready = std::env::var(&provider.cloud.api_key_env).map(|v| !v.is_empty()).unwrap_or(false);
-    writeln!(rep, "[1] Provider：{}（curl 桥接 OpenAI 兼容接口；key {}，失败自动降级）",
-             provider.name(), if cloud_ready { "已配置" } else { "未配置→本地确定性" }).unwrap();
+    let c = &provider.cloud;
+    writeln!(rep, "[1] Provider：{}（curl 桥接 OpenAI 兼容接口，失败自动降级）；后端 {} {} → {}",
+             provider.name(), c.backend, c.endpoint,
+             if c.ready() { format!("模型 {}", c.model) } else { "未就绪→本地确定性".into() }).unwrap();
 
     // 2) 注册局部区域蒙版，之后的细化必须落在区域内
     let region_batch = Batch::from_json(&format!(
@@ -51,8 +52,14 @@ pub fn run(out: &str) -> Result<(), String> {
     writeln!(rep, "[2] 区域蒙版已注册，后续 add_object 越界将被整批拒绝 → revision {}", doc.revision).unwrap();
 
     // 3) critic 循环：plan → apply → measure → critique → edit，best-of
+    // 评审只看本次意图新画的对象；原有内容（演示种子、用户已画的）只当承托面和背景
+    let preexisting = doc.objects.keys().copied().max().unwrap_or(0);
     let cell = RefCell::new(doc);
-    let intent = "在背景区补一处树林，保持已有兔子与乌龟锁定";
+    let intent_owned = std::env::var("INKFORGE_INTENT").unwrap_or_else(|_| "在背景区补一处树林".into());
+    let intent = intent_owned.as_str();
+    // 意图里的关键点规格卡由引擎逐点核对，不依赖模型是否照抄
+    let card = motifs::parse_spec_card(intent);
+    let spec_log = RefCell::new(Vec::<String>::new());
     let vp0 = Viewport::of(&cell.borrow(), 20.0);
     let reference = rasterize(&cell.borrow(), vp0, 96, 96);
     let loop_report = run_loop(&provider, intent,
@@ -61,16 +68,17 @@ pub fn run(out: &str) -> Result<(), String> {
             let labels: Vec<(u64, String)> = d.objects.values().map(|o| (o.id,
                 match &o.element { ink_core::Element::SemanticInstance { label, .. } => label.clone(),
                                    e => e.kind().into() })).collect();
-            state_summary(d.revision, &d.layers, &labels)
+            let regions: Vec<(String, (f64, f64, f64, f64))> = d.regions.iter()
+                .map(|(n, b)| (n.clone(), (b.min_x, b.min_y, b.max_x, b.max_y))).collect();
+            let mut parts: Vec<&str> = d.names.keys().map(|s| s.as_str()).collect();
+            parts.sort();
+            let user: Vec<String> = motifs::library().into_iter().filter(|s| !s.builtin).map(|s| s.name).collect();
+            format!("{};parts=[{}];motifs=[{}]", state_summary_ex(d.revision, &d.layers, &labels, &regions), parts.join(","), user.join(","))
         },
         |program| {
             let mut d = cell.borrow_mut();
-            // 先验证 provider 程序能过契约，再把它约束到已注册区域（局部生成不破坏已有构图）
-            let _program_ok = Batch::from_json(program).map_err(|e| e.to_string())?;
-            let req = format!("deliver-loop-{}", d.revision);
-            let fixed = format!(r#"{{"request_id":"{}","revision":{},"commands":[{}]}}"#, req, d.revision,
-                r#"{"op":"add_object","shape":"semantic_instance","label":"树林","bbox":{"min_x":260,"min_y":200,"max_x":330,"max_y":270},"layer":"背景","region":"背景区","origin":"model_guess","confidence":0.75,"locked":true,"explanation":"Provider 意图：补树林；限定背景区"}"#);
-            let b = Batch::from_json(&fixed).map_err(|e| e.to_string())?;
+            // 执行 provider 产出的原程序；越界、版本错、关系冲突都由契约整批拒绝并回传给下一轮
+            let b = Batch::from_json(program).map_err(|e| e.to_string())?;
             match ex.apply(&mut d, &b) {
                 Ok(r) => {
                     let vp = Viewport::of(&d, 20.0);
@@ -79,21 +87,54 @@ pub fn run(out: &str) -> Result<(), String> {
                     let ops = exporters::ir::build_display_list(&d, exporters::Theme::Delivery, ink_core::RenderPurpose::Delivery, true);
                     let vp_bb = ink_core::BBox { min_x: vp.min_x, min_y: vp.min_y, max_x: vp.max_x, max_y: vp.max_y };
                     let g = exporters::gates::evaluate_gates(&d, &ops, vp_bb, 0, None);
-                    let score = m.error + g.score();
+                    #[cfg(feature = "skia")]
+                    let pixels = render::skia::render_ir_rgba(&ops, vp, &render::RenderOptions { width: 240, height: 160, ..Default::default() }).ok();
+                    #[cfg(not(feature = "skia"))]
+                    let pixels: Option<Vec<u8>> = None;
+                    let focus: Vec<u64> = d.objects.keys().copied().filter(|id| *id > preexisting).collect();
+                    let a = exporters::aesthetics::evaluate_focus(&d, &ops, vp_bb, pixels.as_deref().map(|p| (p, 240, 160)), &focus);
+                    let score = m.error + g.score() + (1.0 - a.total);
                     let worst = m.worst_cells.first().map(|c| format!("({},{})", c.col, c.row)).unwrap_or_default();
-                    Ok((r.revision, score, format!("worst={};error={:.5};gate_score={:.4};revision={}", worst, m.error, g.score(), r.revision)))
+                    let mut lint: Vec<String> = r.notes.iter().filter_map(|n| n.strip_prefix("模板自检：").or_else(|| n.strip_prefix("无模板（画成虚线占位）："))).map(String::from).collect();
+                    if let Some(card) = &card {
+                        for name in r.notes.iter().filter_map(|n| n.strip_prefix("define_motif：")).filter_map(|n| n.split('（').next()) {
+                            if motifs::find(name).is_some_and(|d| d.spec.is_some()) { continue; }
+                            let Some(rows) = motifs::check_spec(name, card) else { continue };
+                            spec_log.borrow_mut().push(motifs::spec_report(name, card.tol, &rows));
+                            let bad: Vec<String> = rows.iter().filter(|x| !x.dev.is_some_and(|d| d <= card.tol))
+                                .map(|x| format!("{}.{} 应过 ({},{})", x.slot, x.name, x.at[0], x.at[1])).collect();
+                            if !bad.is_empty() { lint.push(format!("「{}」规格卡未命中：{}；原样写进该槽位 through", name, bad.join("、"))); }
+                        }
+                    }
+                    let advice: Vec<&str> = lint.iter().map(|s| s.as_str()).chain(a.advice.iter().map(|s| s.as_str())).collect();
+                    let gates = if g.score() == 0.0 { "全部通过(扣分0)".to_string() }
+                                else { format!("扣分{:.4}:{}", g.score(), g.failures.join("/")) };
+                    Ok((r.revision, score, format!("worst={};error={:.5};gates={};aesthetic={:.3};advice={};revision={}",
+                        worst, m.error, gates, a.total, advice.join("|"), r.revision)))
                 }
                 Err(e) => Err(e.to_string()),
             }
         },
         || { cell.borrow_mut().undo(); },
         3, 0.002);
-    writeln!(rep, "[3] critic 循环：{} 轮，best score={:.5} @rev{}，终止={}",
-             loop_report.rounds.len(), loop_report.best_score, loop_report.best_revision, loop_report.terminated_by).unwrap();
+    let best = if loop_report.rounds.is_empty() { "无有效轮次".to_string() }
+               else { format!("best score={:.5} @rev{}", loop_report.best_score, loop_report.best_revision) };
+    writeln!(rep, "[3] critic 循环：{} 轮，{}，终止={}", loop_report.rounds.len(), best, loop_report.terminated_by).unwrap();
     for r in &loop_report.rounds {
         writeln!(rep, "    rev{} score={:.5} kept={} critique={}", r.revision, r.score, r.kept, r.critique).unwrap();
     }
+    for e in &loop_report.rejections {
+        writeln!(rep, "    契约拒绝：{}", e).unwrap();
+    }
+    for s in spec_log.borrow().iter() { writeln!(rep, "    规格卡核对：{}", s).unwrap(); }
+    let programs: String = loop_report.rounds.iter().map(|r| format!("# rev{} kept={}\n{}\n", r.revision, r.kept, r.program))
+        .chain(loop_report.rejections.iter().zip(&loop_report.rejected_programs).map(|(e, p)| format!("# 拒绝：{}\n{}\n", e, p)))
+        .collect();
+    std::fs::write(format!("{}/deliver-programs.txt", out), programs).map_err(|e| e.to_string())?;
     let doc = cell.into_inner();
+    for p in crate::library::save_changed(crate::library::save_dir().as_deref(), &[], &doc.motif_defs) {
+        writeln!(rep, "    模型画出的新模板已存入模板库：{}", p).unwrap();
+    }
 
     // 4) 精确实体 STEP + 导出后读回核对体积与拓扑
     let profile = first_profile(&doc).ok_or("场景无闭合轮廓")?;

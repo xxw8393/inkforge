@@ -1,6 +1,8 @@
 //! ink-core: 唯一真源与唯一产物。
 //! 纯标准库、纯逻辑，无 UI、无 GPU、无模型。
 
+pub mod json;
+
 use std::collections::HashMap;
 
 pub type Id = u64;
@@ -380,17 +382,21 @@ pub fn cubic_path_bbox(d: &str) -> BBox {
 }
 
 pub fn transform_path_d(d: &str, dx: f64, dy: f64, scale: f64) -> String {
+    map_path_d(d, |x, y| (x * scale + dx, y * scale + dy))
+}
+
+/// 逐点映射路径（支持非等比，如归一化 0..1 模板 → 部件包围盒）。
+pub fn map_path_d(d: &str, f: impl Fn(f64, f64) -> (f64, f64)) -> String {
     let mut s = Vec::new();
     for c in parse_cubic_path(d) {
         match c {
-            PathCmd::Move(x, y) => s.push(format!("M {} {}", fmt_num(x * scale + dx), fmt_num(y * scale + dy))),
-            PathCmd::Line(x, y) => s.push(format!("L {} {}", fmt_num(x * scale + dx), fmt_num(y * scale + dy))),
-            PathCmd::Cubic(x1, y1, x2, y2, x, y) => s.push(format!(
-                "C {} {} {} {} {} {}",
-                fmt_num(x1 * scale + dx), fmt_num(y1 * scale + dy),
-                fmt_num(x2 * scale + dx), fmt_num(y2 * scale + dy),
-                fmt_num(x * scale + dx), fmt_num(y * scale + dy),
-            )),
+            PathCmd::Move(x, y) => { let p = f(x, y); s.push(format!("M {} {}", fmt_num(p.0), fmt_num(p.1))) }
+            PathCmd::Line(x, y) => { let p = f(x, y); s.push(format!("L {} {}", fmt_num(p.0), fmt_num(p.1))) }
+            PathCmd::Cubic(x1, y1, x2, y2, x, y) => {
+                let (a, b, c) = (f(x1, y1), f(x2, y2), f(x, y));
+                s.push(format!("C {} {} {} {} {} {}",
+                    fmt_num(a.0), fmt_num(a.1), fmt_num(b.0), fmt_num(b.1), fmt_num(c.0), fmt_num(c.1)));
+            }
             PathCmd::Close => s.push("Z".into()),
         }
     }
@@ -502,6 +508,10 @@ pub struct ParameterTable {
     pub params: HashMap<String, (f64, f64, f64, String)>, // name -> (value, min, max, unit)
 }
 
+/// 持久化的构图关系：tag 供报告/解除，json 为关系原文（由 commands::compose 解释）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct RelationRecord { pub tag: String, pub json: String }
+
 #[derive(Clone, Debug)]
 pub struct Document {
     pub ink: HashMap<Id, Stroke>,          // 原始笔迹，永不丢
@@ -512,6 +522,9 @@ pub struct Document {
     pub regions: HashMap<String, BBox>,    // 局部生成/细化的蒙版
     pub viewport: Option<BBox>,            // 显式逻辑视口（如 IR 声明的 900×560）
     pub parameters: ParameterTable,
+    pub names: HashMap<String, Id>,        // 关系构图部件名 → 对象 id，供后续批次按名引用
+    pub relations: Vec<RelationRecord>,    // 持久关系：每个批次结束时复核，被破坏即拒绝
+    pub motif_defs: Vec<(String, String)>, // 本文档定义的语义模板（名字, MotifDef JSON），随文档回放 / 撤销
     pub revision: u64,
     pub history: Vec<DocumentSnapshot>,    // 每个原子批次一个可回退快照
     pub audit: Vec<AuditRecord>,
@@ -527,6 +540,9 @@ pub struct DocumentSnapshot {
     pub regions: HashMap<String, BBox>,
     pub viewport: Option<BBox>,
     pub parameters: ParameterTable,
+    pub names: HashMap<String, Id>,
+    pub relations: Vec<RelationRecord>,
+    pub motif_defs: Vec<(String, String)>,
     pub revision: u64,
 }
 
@@ -537,7 +553,7 @@ impl Document {
             layers: vec!["default".into()], layer_roles: HashMap::new(),
             hidden_layers: Vec::new(), regions: HashMap::new(),
             viewport: None,
-            parameters: ParameterTable::default(),
+            parameters: ParameterTable::default(), names: HashMap::new(), relations: Vec::new(), motif_defs: Vec::new(),
             revision: 0, history: Vec::new(), audit: Vec::new(), next_id: 1,
         }
     }
@@ -585,8 +601,14 @@ impl Document {
             hidden_layers: self.hidden_layers.clone(),
             regions: self.regions.clone(),
             viewport: self.viewport,
-            parameters: self.parameters.clone(), revision: self.revision,
+            parameters: self.parameters.clone(), names: self.names.clone(), relations: self.relations.clone(),
+            motif_defs: self.motif_defs.clone(),
+            revision: self.revision,
         }
+    }
+    /// 按部件名取仍存在的对象 id（对象被删后名字自动失效）。
+    pub fn object_by_name(&self, name: &str) -> Option<Id> {
+        self.names.get(name).copied().filter(|id| self.objects.contains_key(id))
     }
     pub fn restore(&mut self, s: &DocumentSnapshot) {
         self.objects = s.objects.clone();
@@ -596,6 +618,9 @@ impl Document {
         self.regions = s.regions.clone();
         self.viewport = s.viewport;
         self.parameters = s.parameters.clone();
+        self.names = s.names.clone();
+        self.relations = s.relations.clone();
+        self.motif_defs = s.motif_defs.clone();
         self.revision = s.revision;
     }
     /// 原子提交：调用方已在临时副本上完成全部校验与执行，这里只做换入。

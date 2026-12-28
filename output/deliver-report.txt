@@ -1,11 +1,12 @@
 inkforge deliver 报告（真实 Provider 优先 / 精确实体 / 工程图）
 ==================================================
-[1] Provider：delivery-hybrid（curl 桥接 OpenAI 兼容接口；key 未配置→本地确定性，失败自动降级）
+[1] Provider：delivery-hybrid（curl 桥接 OpenAI 兼容接口，失败自动降级）；后端 omlx http://127.0.0.1:8000/v1/chat/completions → 模型 windowsxp811203--Qwen3.8-27B-Abliterated-MLX-oQ4e-mtp
 [2] 区域蒙版已注册，后续 add_object 越界将被整批拒绝 → revision 4
-[3] critic 循环：2 轮，best score=0.00305 @rev5，终止=round-limit
-    rev5 score=0.00305 kept=true critique=误差仍偏高，优先修正最差网格单元 (3,5) 附近的构图，保持其余对象锁定
-    rev6 score=0.00305 kept=false critique=误差仍偏高，优先修正最差网格单元 (3,5) 附近的构图，保持其余对象锁定
-[4] STEP AP203：6 解析面，8215 字节；读回 faces=6 shell=1 solid=1，体积 48982.45 vs 48982.45，相对误差 1.49e-16 → Pass
+[3] critic 循环：1 轮，best score=0.37149 @rev5，终止=round-limit
+    rev5 score=0.37149 kept=true critique=当前最紧迫的问题是主体兔子#5占比过小（23%）且多个元素（rect#2, ellipse#4, 兔子#5, 乌龟#6）悬空未接地，建议优先使用 `ratio h` 将兔子#5高度放大至30%~70%，并添加 `on` 关系使其及关联元素落到地面承托面上。
+    契约拒绝：Parse("compose 引用了未知部件 大山（关系只能引用部件名，不能用 label 或对象 id；可引用：新树林、背景区、背景区）")
+    契约拒绝：Unsatisfiable("新树林.模板固有比例(等比模板勿指定 aspect); 新树林 inside 背景区; inside(新树林,背景区)#0; right_of(新树林,背景区)#1; 新树林.尺寸非负")
+[4] STEP AP203：6 解析面，8215 字节；读回 faces=6 shell=1 solid=1，体积 48982.45 vs 48982.45，相对误差 0.00e0 → Pass
 [5] 工程图：四视图 + 尺寸标注 + 标题栏 → engineering-drawing.svg
-[6] 归档：revision=5，对象 10，图层 2，区域 1，审计 7 条
+[6] 归档：revision=5，对象 10，图层 2，区域 1，审计 5 条
 [7] 降级自检：来源=degraded-local，批次可解析=true

@@ -10,8 +10,8 @@
     "thickness": {"value": 8.000, "min": 0.100, "max": 500.000, "unit": "mm"}
   },
   "objects": [
-    {"id": 1, "kind": "polyline", "layer": "default", "role": "Seed", "origin": "Geometric", "confidence": 1.00, "locked": false, "has_paint": false, "source_strokes": [2], "explanation": "未命中确定性图元，保留简化折线（5 个角点）"},
-    {"id": 2, "kind": "line", "layer": "default", "role": "Seed", "origin": "Geometric", "confidence": 1.00, "locked": false, "has_paint": false, "source_strokes": [1], "explanation": "直线拟合 rms=0.000，正交吸附=false"},
+    {"id": 1, "kind": "polyline", "layer": "default", "role": "Seed", "origin": "Geometric", "confidence": 1.00, "locked": false, "has_paint": false, "source_strokes": [1], "explanation": "未命中确定性图元，保留简化折线（5 个角点）"},
+    {"id": 2, "kind": "line", "layer": "default", "role": "Seed", "origin": "Geometric", "confidence": 1.00, "locked": false, "has_paint": false, "source_strokes": [2], "explanation": "直线拟合 rms=0.000，正交吸附=false"},
     {"id": 3, "kind": "rect", "layer": "背景", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "图纸底色"},
     {"id": 4, "kind": "cubic_path", "layer": "图框", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "外图框线"},
     {"id": 5, "kind": "rect", "layer": "图框", "role": "Background", "origin": "Geometric", "confidence": 1.00, "locked": true, "has_paint": true, "source_strokes": [], "explanation": "内图框粗实线"},

@@ -1,0 +1,13 @@
+{
+ "name": "乌云",
+ "match": [
+  "乌云",
+  "阴云"
+ ],
+ "base": "云",
+ "palette": {
+  "primary": "#8a929e",
+  "secondary": "#a8b0bb",
+  "line": "#4e5662"
+ }
+}

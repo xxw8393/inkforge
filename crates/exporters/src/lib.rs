@@ -1,6 +1,7 @@
 //! exporters: 分层 SVG、简易 DXF、场景 JSON、审计日志。
 //! 过程产物（修订链、参数快照、证据、审计）同样是交付物。
 
+pub mod aesthetics;
 pub mod drawing;
 pub mod gates;
 pub mod ir;

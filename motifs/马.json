@@ -1,0 +1,43 @@
+{
+ "name": "马",
+ "match": [
+  "马",
+  "horse"
+ ],
+ "height": 2.25,
+ "base": "毛驴",
+ "palette": {
+  "primary": "#8b5a2b",
+  "secondary": "#f0e0c8",
+  "hair": "#2a1d17",
+  "line": "#2a1a10"
+ },
+ "transform": {
+  "leg_hind_far+leg_fore_far+leg_hind+leg_fore": {
+   "stretch": [
+    1,
+    1.22
+   ],
+   "pivot": [
+    0.5,
+    0.975
+   ]
+  },
+  "tail+body+neck+mane+head+saddle": {
+   "move": [
+    0,
+    -0.087
+   ]
+  },
+  "head": {
+   "scale": 0.92
+  },
+  "neck+mane+head": {
+   "rotate": -8,
+   "pivot": "neck"
+  },
+  "ears": {
+   "scale": 0.72
+  }
+ }
+}
