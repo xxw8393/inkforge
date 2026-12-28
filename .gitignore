@@ -1,5 +1,15 @@
 /target/
 *.DS_Store
 *.swp
+
+# 只提交项目技能，其余 .cursor/ 内容（含全局忽略）不进仓库
+!.cursor/
+.cursor/*
+!.cursor/skills/
+
+# 调试与一次性预览产物；要进仓库的效果图用 effect-* / exp-* 命名
 output/diag*.png
+output/dbg*
+output/_tmp*
+output/*-check.png
 output/png-encoder-test.png
