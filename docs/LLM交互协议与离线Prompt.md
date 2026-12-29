@@ -168,3 +168,49 @@ MCP 工具：`inkforge_prompt`（参数 `kind`: `"manifest" | "plan" | "critique
 - **关系取代**：compose / relayout 新写的关系，与旧关系同族（left_of/right_of、above/below、同名关系）、同属性且涉及同一组对象时，自动取代旧关系，notes 附 “新关系取代同类旧关系 tag”。其他旧关系仍需 `relation delete`。
 - **评审证据**：`gate_score=` 改为 `gates=全部通过(扣分0)` / `gates=扣分x:失败项`；评审 Prompt 明确 HardGates score、gates、error、网格误差都是越小越好。
 - **姿态**：派生模板继承的姿态自动跟随派生层的 transform（如 `马(pose=walk)` 的腿同样拉长），模型无需为派生模板重写姿态。
+
+## 14. 追加：召回摘要、几何装配关系、结构化构图字段（仍属 `inkforge-ir-v2`，向后兼容）
+
+> **日期**：2026-12-29 · **锚定**：`main` / `c276d5d`（dirty） · **真源**：`crates/providers/src/{prompts.rs,schema.rs,lib.rs}`、`crates/commands/src/compose.rs`、`crates/app/src/flow.rs` · 设计见设计文档 §16.15
+
+- **场景摘要**：规划状态在原有 `parts=` / `motifs=` 之外，按意图附加 `recalled_motifs=[名(h=米,poses=…,slots=…)]`。构图时优先使用召回名和槽位。
+- **新关系**：`concentric{a,b}`、`center_distance{a,b,dist}`、`equal_radius{a,b}`、`tangent{a,b}`、`center_h{a,b}`、`center_v{a,b}`、`symmetric{a,b,axis}`、`snap{a,a_port,b,b_port}`。`snap` 只作用于带 `ports` 的语义模板；法兰盘端口 `center`/`bolt_0..bolt_7`，六角螺栓 `shank`/`head`。
+- **Batch Schema**（`INKFORGE_SCHEMA_MODE=json_schema`）：约束 `compose.parts`（name/shape/label/hint/w/h）、`relations[].rel` 枚举，以及 `define_motif.motif` 的 name/parts/ports。
+- **画风**：`INKFORGE_STYLE` 只影响 SVG / 效果图 / skia 渲染，不进 DXF，也不改变未设置时的默认画面。
+
+## 15. 追加：可行动评审信号、规格卡路径、工程零件参数（仍属 `inkforge-ir-v2`，向后兼容）
+
+> **日期**：2026-12-29 · **锚定**：`main` / `c276d5d`（dirty） · **真源**：`crates/providers/src/{prompts.rs,critic.rs}`、`crates/app/src/flow.rs`、`crates/motifs/src/def.rs` · 设计见设计文档 §16.16
+
+- **评审证据**：在 `worst` / `error` / `gates` / `aesthetic` / `advice` 之外增加 `intent`、`scale`、`contact`、`spec`、`grid`。前四项是主修复信号，0 表示该项成立；`grid` 与 `error` 只是相对参考图的亮度差辅证。
+- **评审 Prompt**：HardGates 仍是扣分，0 / “全部通过” 表示没有阻断问题。优先修意图主体、真实比例、接地遮挡、模板自检和规格卡（含顺序与点间鼓包）。主项成立时不要为了压低最差网格去改已经站住的画面。
+- **规格卡**：关键点命中后还核顺序和相邻点之间的鼓包；未命中写入模板自检并回灌下一轮。
+- **工程零件参数**：`齿轮(齿数=16,孔径=0.2)`、`法兰盘(孔数=6,孔径=0.36)`、`六角螺栓(规格=M12)`。法兰写了 `孔数=` 后，`snap` 端口变成 `bolt_0..bolt_{n-1}`。不写参数时保持默认图标与原来的 `bolt_0..bolt_7`。
+
+## 16. 追加：持物与牵绳（仍属 `inkforge-ir-v2`，向后兼容）
+
+> **日期**：2026-12-29 · **锚定**：`main` / `c276d5d`（dirty） · **真源**：`crates/commands/src/compose.rs`、`crates/providers/src/{prompts.rs,schema.rs}`、`crates/app/src/flow.rs` · 设计见设计文档 §16.17
+
+- **姿态**：人物 `pose=hold`（持物）、`pose=lead`（牵绳），可用中文别名；这两种姿态下 `facing` 决定手伸向哪边。毛驴系 `pose=bridle`（笼头）。
+- **lead**：`{"rel":"lead","a":"人","b":"马","side"?:"left|right","gap"?:像素,"hand"?:"hand_l|hand_r","at"?:[u,v],"occlusion"?:"behind|grip|front"}`。a 须有 `hand*` 槽位。引擎补姿态、朝向、笼头、间距、落地和缰绳，`side` 指 b 在 a 的哪一侧。两者之间的横向次序关系只取方向。
+- **hold**：`{"rel":"hold","a":"人","b":"物","at"?:[u,v],"hand"?:…,"side"?:…,"occlusion"?:…}`。`at` 是 b 可视盒上的归一化握点。
+- **occlusion**：`behind` b 在身后；`grip` b 在身体前、拳下；`front` b 在最前。lead 默认 `behind`，hold 默认 `grip`。
+- 两种关系 compose 和 relayout 都能用；relayout 里双方都应列入 `parts` 才能改姿态和朝向。用 `relation delete` 解除后缰绳随之消失。
+- **评审**：意图要求“牵着”而未落实 lead 时，intent 增加 0.5，advice 首条给出 relayout + lead 的写法。
+
+## 17. 追加：人物骨架与互动关系（仍属 `inkforge-ir-v2`，向后兼容）
+
+> **日期**：2026-12-29 · **锚定**：`main` / `c276d5d`（dirty） · **真源**：`crates/motifs/src/rig.rs`、`crates/commands/src/act.rs`、`crates/providers/src/{prompts.rs,schema.rs}` · 设计见设计文档 §16.18
+
+- **动作** `pose=`：stand walk run sit kneel crouch bow lie fight carry shoulder ride lean reach point hug look_back look_back_lead，可叠 `+hold` / `+lead` / `+hold_l` / `+lead_l`。
+- **外观**：`view`、`expr`、`face`、`hairstyle`、`facial`、`hat`、`outfit`、`build`、`gesture`、`crowd`、`seed`；写错时 notes 列出全部取值。键和值都认常用中文。
+- **关节**（度）：`waist hip neck arm_l|r elbow_l|r leg_l|r knee_l|r`。肢体 0 下垂、90 向前。
+- **模板**：`"figure":{…}` 固定上述参数；自画正面人物写 `"rig":"human"` 启用骨架，`"rig":"none"` 关闭。道具加 `"ports":{"grip":[x,y]}`、`"faces":"right"` 和 `"height"`，坐具加 `"seat"` 端口。
+- **互动关系**：公共字段 `{rel,a,b,side?,gap?,at?}`，a 是人物，`side` 是 b 在 a 的哪边。
+  - `ride` / `sit_on` / `in`：a 由 b 承托，`at` 可指定落点；给 b 写 on。
+  - `lean_on`：a 背靠 b。
+  - `face` / `look_at` / `point_at` / `chase` / `confront`：`gap` 为像素间距。
+  - `hug`、`give{a,b,item?}`：贴身关系。
+- **hold / lead**：`hand` 取 left / right / hand_l / hand_r；省略时第二条自动用另一只手。两个人之间的 lead 是牵手。
+- **召回**：`recalled_motifs` 里 `rig=human` 为可摆动作的人物，`grip=hand` 为可直接持握的道具。
+- **评审**：意图里的拿、骑、坐、靠、递、抱、追、对峙、指向没有对应关系时计入 intent，并给出 relayout 写法。

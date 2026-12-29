@@ -46,7 +46,7 @@ impl LlmProvider for LocalProvider {
             .filter_map(|r| r.split(':').next().map(|s| s.to_string()))
             .find(|name| intent.contains(name.as_str()));
         let cmds = match region {
-            Some(region) => vec![local_compose(rev, &region, &extract_list(state, "layers"), &labels)],
+            Some(region) => vec![local_compose(rev, &region, &extract_list(state, "layers"), &labels, motifs::tether::lead_intent(intent), motifs::tether::act_intents(intent))],
             None => labels.iter().map(|label| format!(
                 r#"{{"op":"add_object","shape":"semantic_instance","label":"{}","bbox":{{"min_x":0,"min_y":0,"max_x":40,"max_y":40}},"layer":"default","origin":"user_specified","confidence":1.0,"locked":true,"explanation":"用户语言意图：{}"}}"#,
                 label, label)).collect(),
@@ -56,7 +56,7 @@ impl LlmProvider for LocalProvider {
 }
 
 /// 区域内的确定性关系构图：部件同尺度、底边对齐、等间距，坐标交给求解器。
-fn local_compose(rev: u64, region: &str, layers: &[String], labels: &[&str]) -> String {
+fn local_compose(rev: u64, region: &str, layers: &[String], labels: &[&str], lead: Option<(String, String)>, acts: Vec<(&str, String, String)>) -> String {
     let layer = ["背景", "background", "bg"].iter()
         .find(|l| layers.iter().any(|x| x == *l)).copied().unwrap_or("default");
     let names: Vec<String> = labels.iter().map(|l| format!("{}@{}", l, rev)).collect();
@@ -74,11 +74,61 @@ fn local_compose(rev: u64, region: &str, layers: &[String], labels: &[&str]) -> 
             .map(|i| format!("\"{}\"", names[i])).collect::<Vec<_>>().join(",");
         rels.push(format!(r#"{{"rel":"true_scale","items":[{}]}}"#, items));
     }
-    rels.push(format!(r#"{{"rel":"center_in","a":"{}","b":"{}"}}"#, names[0], region));
-    if names.len() > 1 {
+    let find = |n: &str| labels.iter().position(|l| *l == n);
+    let acts: Vec<(&str, usize, usize)> = acts.iter().filter_map(|(k, a, b)| Some((*k, find(a)?, find(b)?))).collect();
+    if !acts.is_empty() {
+        // 互动的一组当一个整体：从左到右依次排开，被托着、被拿着的不另占位
+        let mut all: Vec<(&str, usize, usize)> = lead.iter().filter_map(|(a, b)| Some(("lead", find(a)?, find(b)?))).collect();
+        all.extend(acts.iter().copied());
+        for (k, a, b) in &all { rels.push(format!(r#"{{"rel":"{}","a":"{}","b":"{}"{}}}"#, k, names[*a], names[*b], if matches!(*k, "ride" | "sit_on" | "hold") { "" } else { r#","side":"right""# })); }
+        let mut seen: Vec<usize> = Vec::new();
+        let mut prev: Option<usize> = None;
+        let mut foot: Option<usize> = None;
+        for &(_, a, b) in &all { if seen.contains(&a) && seen.contains(&b) { continue; }
+            let start = if seen.contains(&a) { a } else if seen.contains(&b) { b } else { a };
+            // 沿关系走遍这一组
+            let mut group = vec![start]; let mut ends = (start, start); let mut i = 0;
+            while i < group.len() {
+                let cur = group[i]; i += 1;
+                for (k, x, y) in all.iter().filter(|(_, x, y)| *x == cur || *y == cur) {
+                    let o = if *x == cur { *y } else { *x };
+                    if group.contains(&o) { continue; }
+                    group.push(o);
+                    if matches!(*k, "ride" | "sit_on") { if ends.0 == *x { ends.0 = *y; } if ends.1 == *x { ends.1 = *y; } }
+                    else if *k != "hold" { if *x == cur { ends.1 = *y } else { ends.0 = *x } }
+                }
+            }
+            seen.extend(&group);
+            match prev {
+                Some(p) => rels.push(format!(r#"{{"rel":"right_of","a":"{}","b":"{}","gap":24}}"#, names[ends.0], names[p])),
+                None => { rels.push(format!(r#"{{"rel":"center_in","a":"{}","b":"{}"}}"#, names[ends.0], region)); foot = Some(ends.0); }
+            }
+            let f = foot.unwrap_or(ends.0);
+            if f != ends.0 { rels.push(format!(r#"{{"rel":"align","items":["{}","{}"],"edge":"bottom"}}"#, names[f], names[ends.0])); }
+            prev = Some(ends.1);
+        }
+        for i in (0..names.len()).filter(|i| !seen.contains(i)) {
+            rels.push(format!(r#"{{"rel":"right_of","a":"{}","b":"{}","gap":24}}"#, names[i], names[prev.unwrap_or(0)]));
+            rels.push(format!(r#"{{"rel":"align","items":["{}","{}"],"edge":"bottom"}}"#, names[foot.unwrap_or(0)], names[i]));
+            prev = Some(i);
+        }
+    } else { rels.push(format!(r#"{{"rel":"center_in","a":"{}","b":"{}"}}"#, names[0], region)); }
+    if acts.is_empty() && names.len() > 1 {
         let items = names.iter().map(|n| format!("\"{}\"", n)).collect::<Vec<_>>().join(",");
         rels.push(format!(r#"{{"rel":"align","items":[{}],"edge":"bottom"}}"#, items));
-        rels.push(format!(r#"{{"rel":"distribute","items":[{}],"axis":"x","gap":24}}"#, items));
+        let pair = lead.and_then(|(a, b)| Some((labels.iter().position(|l| *l == a)?, labels.iter().position(|l| *l == b)?)));
+        match pair {
+            Some((a, b)) => {
+                rels.push(format!(r#"{{"rel":"lead","a":"{}","b":"{}"}}"#, names[a], names[b]));
+                // 其余部件依次排在这一对的右边
+                let mut prev = b;
+                for i in (0..names.len()).filter(|&i| i != a && i != b) {
+                    rels.push(format!(r#"{{"rel":"right_of","a":"{}","b":"{}","gap":24}}"#, names[i], names[prev]));
+                    prev = i;
+                }
+            }
+            None => rels.push(format!(r#"{{"rel":"distribute","items":[{}],"axis":"x","gap":24}}"#, items)),
+        }
     }
     format!(
         r#"{{"op":"compose","layer":"{}","region":"{}","origin":"model_guess","confidence":0.75,"locked":true,"explanation":"本地关系构图","parts":[{}],"relations":[{}]}}"#,
@@ -157,6 +207,8 @@ pub fn recall_motifs(intent: &str, max_items: usize) -> Vec<String> {
             if let Some(h) = motifs::height_of(&name) {
                 tags.push(format!("h={}m", h));
             }
+            if motifs::is_riggable(&name) { tags.push("rig=human".into()); }
+            if motifs::tether::port(&name, "grip").is_some() { tags.push("grip=hand".into()); }
             if !s.poses.is_empty() {
                 tags.push(format!("poses={}", s.poses.join("/")));
             }
@@ -229,6 +281,14 @@ mod tests {
         assert_eq!(r.changed_objects.len(), 2);
     }
     #[test]
+    fn recall_summary_lists_pose_slots_and_height_for_mentioned_motifs() {
+        let s = state_summary_with_recall(1, &["背景".into()], &[], &[], "画法兰盘和六角螺栓");
+        assert!(s.contains("recalled_motifs=["), "{}", s);
+        assert!(s.contains("法兰盘") && s.contains("六角螺栓"), "{}", s);
+        assert!(s.contains("slots="), "{}", s);
+    }
+
+    #[test]
     fn local_provider_sizes_people_and_animals_by_true_height() {
         use commands::{Batch, Executor};
         let mut d = ink_core::Document::new();
@@ -240,9 +300,26 @@ mod tests {
         let prog = LocalProvider.plan("在背景区画阿里巴巴牵着毛驴，旁边一只兔子", &s).unwrap();
         assert!(prog.contains("true_scale"), "{}", prog);
         ex.apply(&mut d, &Batch::from_json(&prog).unwrap()).expect("true_scale 程序必须过契约");
-        let h = |label: &str| d.objects.values().find(|o| matches!(&o.element, ink_core::Element::SemanticInstance { label: l, .. } if l == label))
+        let h = |label: &str| d.objects.values().find(|o| matches!(&o.element, ink_core::Element::SemanticInstance { label: l, .. } if motifs::split_label(l).0 == label))
             .map(|o| commands::compose::visual_bbox(&o.element).height()).unwrap();
+        assert_eq!(motifs::tether::tethers(&d).len(), 1, "「牵着」落实成 lead 关系");
         assert!((h("阿里巴巴") - 70.0).abs() < 1e-3 && (h("毛驴") / h("阿里巴巴") - 1.7 / 1.85).abs() < 1e-3 && (h("兔子") / h("阿里巴巴") - 0.35 / 1.85).abs() < 1e-3);
+    }
+    #[test]
+    fn local_provider_acts_out_intent_verbs() {
+        use commands::{Batch, Executor};
+        let ex = Executor { actor: "test".into() };
+        for (intent, rel) in [("阿里巴巴骑着毛驴，旁边一只兔子", "ride"), ("阿里巴巴手握长剑", "hold"), ("大盗追赶阿里巴巴", "chase"),
+                              ("阿里巴巴坐在木凳上", "sit_on"), ("阿里巴巴和大盗对峙", "confront")] {
+            let mut d = ink_core::Document::new();
+            ex.apply(&mut d, &Batch::from_json(r#"{"request_id":"setup","revision":0,"commands":[
+                {"op":"region","action":"add","name":"背景区","bbox":{"min_x":100,"min_y":100,"max_x":800,"max_y":500}}]}"#).unwrap()).unwrap();
+            let s = state_summary_ex(d.revision, &d.layers, &[], &[("背景区".into(), (100.0, 100.0, 800.0, 500.0))]);
+            let prog = LocalProvider.plan(&format!("在背景区画{}", intent), &s).unwrap();
+            assert!(prog.contains(&format!(r#""rel":"{}""#, rel)), "{}", prog);
+            ex.apply(&mut d, &Batch::from_json(&prog).unwrap()).unwrap_or_else(|e| panic!("{} {}", e, prog));
+        }
+        assert!(prompts::PLAN_SYSTEM_PROMPT.contains("three_quarter") && prompts::PLAN_SYSTEM_PROMPT.contains("sit_on"));
     }
     #[test]
     fn fallback_never_blocks() {

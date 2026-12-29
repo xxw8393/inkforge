@@ -156,7 +156,7 @@ pub fn preview(labels: &[String], out_dir: &str, name: &str, true_scale: bool) -
         "{\"op\":\"layer\",\"action\":\"add\",\"name\":\"标注\",\"role\":\"annotation\"}".to_string(),
     ];
     let mut notes = Vec::new();
-    let heights: Vec<Option<f64>> = labels.iter().map(|l| motifs::height_of(l)).collect();
+    let heights: Vec<Option<f64>> = labels.iter().map(|l| motifs::posed_height(l)).collect();
     if true_scale {
         let missing: Vec<&str> = labels.iter().zip(&heights).filter(|(_, h)| h.is_none()).map(|(l, _)| l.as_str()).collect();
         if !missing.is_empty() { notes.push(format!("true_scale：{} 没有标称身高，按格子填满画", missing.join("、"))); }
@@ -228,7 +228,8 @@ pub fn trace_options(colors: Option<usize>, class: Option<&str>, faces: Option<&
     -> Result<motifs::trace::TraceOptions, String> {
     let mut o = motifs::trace::TraceOptions::default();
     if let Some(c) = colors { o.colors = c; }
-    if let Some(c) = class { o.class = motifs::Class::parse(c)?; }
+    if class == Some("human") { o.human = true; o.class = motifs::Class::Character; }
+    else if let Some(c) = class { o.class = motifs::Class::parse(c)?; }
     if let Some(f) = faces { o.faces = motifs::Facing::parse(f)?; }
     if let Some(s) = shadow { o.shadow = s; }
     Ok(o)
@@ -306,5 +307,6 @@ mod tests {
         assert!(j.contains("\"saddle\""));
         assert!(trace_options(Some(4), Some("character"), Some("left"), Some(false)).is_ok());
         assert!(trace_options(None, Some("animal"), None, None).is_err());
+        assert!(trace_options(None, Some("human"), None, None).is_ok_and(|o| o.human), "class=human 绑定人体骨架");
     }
 }

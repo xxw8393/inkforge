@@ -11,7 +11,7 @@ use mesh3d::audit::{audit, Verdict};
 use mesh3d::step::{solid_from_profile, to_step, verify_roundtrip};
 use render::RenderOptions;
 use providers::localgen::LocalGenProvider;
-use providers::{state_summary_ex, LlmProvider};
+use providers::{state_summary_with_recall, LlmProvider};
 use std::io::{self, BufRead, Write};
 
 fn out_dir() -> String {
@@ -73,9 +73,17 @@ fn inspect(c: &Ctx) -> String {
                 n, b.min_x, b.min_y, b.max_x, b.max_y)).collect();
     let rels: Vec<String> = c.doc.relations.iter()
         .map(|r| format!("{{\"tag\":{},\"rel\":{}}}", quote(&r.tag), r.json)).collect();
-    format!("{{\"revision\":{},\"layers\":{},\"regions\":[{}],\"objects\":[{}],\"relations\":[{}],\"downgrade_total\":{},\"audit\":{}}}",
+    let ops = exporters::ir::build_display_list(&c.doc, exporters::Theme::Delivery, ink_core::RenderPurpose::Delivery, false);
+    let parts: Vec<String> = c.doc.regions.iter().map(|(n, b)| {
+        let sel = exporters::region_edit::partition_by_region(&ops, *b);
+        format!("{{\"name\":{},\"editable\":[{}],\"locked\":[{}]}}",
+            quote(n),
+            sel.editable_ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","),
+            sel.locked_ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","))
+    }).collect();
+    format!("{{\"revision\":{},\"layers\":{},\"regions\":[{}],\"objects\":[{}],\"relations\":[{}],\"region_edit\":[{}],\"downgrade_total\":{},\"audit\":{}}}",
         c.doc.revision, quote(&c.doc.layers.join(",")), regs.join(","), objs.join(","), rels.join(","),
-        c.last_downgrade, c.doc.audit.len())
+        parts.join(","), c.last_downgrade, c.doc.audit.len())
 }
 
 fn labels(c: &Ctx) -> Vec<(u64, String)> {
@@ -144,7 +152,7 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
                 .ok_or("缺 intent 参数")?;
             let regs: Vec<(String, (f64, f64, f64, f64))> = c.doc.regions.iter()
                 .map(|(n, b)| (n.clone(), (b.min_x, b.min_y, b.max_x, b.max_y))).collect();
-            let state = state_summary_ex(c.doc.revision, &c.doc.layers, &labels(c), &regs);
+            let state = state_summary_with_recall(c.doc.revision, &c.doc.layers, &labels(c), &regs, intent);
             let batch = LocalGenProvider::default().plan(intent, &state)
                 .map_err(|e| format!("局部生成失败：{:?}", e))?;
             let b = Batch::from_json(&batch).map_err(|e| e.to_string())?;
@@ -368,7 +376,7 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
             let path = a.get("path").and_then(|x| x.str()).ok_or("缺 path（参考图 PNG 路径）")?;
             let name = a.get("name").and_then(|x| x.str()).ok_or("缺 name（新模板名）")?;
             let opt = crate::library::trace_options(a.get("colors").and_then(|x| x.num()).map(|n| n as usize),
-                a.get("class").and_then(|x| x.str()), a.get("faces").and_then(|x| x.str()),
+                if a.get("human").and_then(|x| x.bool()) == Some(true) { Some("human") } else { a.get("class").and_then(|x| x.str()) }, a.get("faces").and_then(|x| x.str()),
                 a.get("shadow").and_then(|x| x.bool()))?;
             let save = if a.get("save").and_then(|x| x.bool()) == Some(false) { None } else { c.motif_dir.as_deref() };
             match crate::library::vectorize(path, name, &opt, save) {
@@ -477,6 +485,26 @@ mod tests {
         let rels = j.get("relations").and_then(|x| x.arr()).unwrap();
         assert_eq!(rels[0].get("tag").and_then(|x| x.str()), Some("on(毛驴,地面)#4@0"));
         assert_eq!(rels[0].get("rel").and_then(|r| r.get("b")).and_then(|x| x.str()), Some("地面"));
+    }
+
+    #[test]
+    fn inspect_reports_region_edit_partition() {
+        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, motif_dir: None };
+        apply_json_for_test(&mut c, r#"[{"op":"region","action":"add","name":"背景区","bbox":{"min_x":0,"min_y":0,"max_x":50,"max_y":50}},
+            {"op":"add_object","shape":"ellipse","center":[10,10],"semi_major":4,"semi_minor":4,"rotation":0},
+            {"op":"add_object","shape":"ellipse","center":[100,100],"semi_major":4,"semi_minor":4,"rotation":0}]"#);
+        let j = parse(&inspect(&c)).unwrap();
+        let part = j.get("region_edit").and_then(|x| x.arr()).expect("inspect 应报告区域内外划分");
+        assert!(!part.is_empty());
+        let first = &part[0];
+        assert_eq!(first.get("name").and_then(|x| x.str()), Some("背景区"));
+        assert!(first.get("editable").and_then(|x| x.arr()).is_some_and(|a| !a.is_empty()));
+        assert!(first.get("locked").and_then(|x| x.arr()).is_some_and(|a| !a.is_empty()));
+    }
+
+    fn apply_json_for_test(c: &mut Ctx, cmds: &str) {
+        let batch = format!(r#"{{"request_id":"t{}","revision":{},"commands":{}}}"#, c.doc.revision, c.doc.revision, cmds);
+        c.ex.apply(&mut c.doc, &Batch::from_json(&batch).unwrap()).unwrap();
     }
 
     #[test]

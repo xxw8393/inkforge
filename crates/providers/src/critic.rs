@@ -77,6 +77,24 @@ pub fn run_loop<P: LlmProvider>(
     report
 }
 
+/// 修复评分的可行动信号：意图 / 比例 / 接触 / 规格是主项，网格误差只作辅证。
+#[derive(Clone, Copy, Debug)]
+pub struct RepairSignals {
+    pub intent_miss: f64,
+    pub scale_miss: f64,
+    pub contact_miss: f64,
+    pub spec_miss: f64,
+    pub aesthetic: f64,
+    pub grid: f64,
+    pub gates: f64,
+}
+
+/// 越小越好。主项是意图落地、真实比例、接触遮挡、规格/自检；网格亮度差只作低权重辅证。
+pub fn repair_score(s: &RepairSignals) -> f64 {
+    1.2 * s.intent_miss + 1.0 * s.scale_miss + 1.0 * s.contact_miss + 0.8 * s.spec_miss
+        + 0.5 * (1.0 - s.aesthetic) + s.gates + 0.15 * s.grid
+}
+
 /// 本地确定性 critic：读 measure 报告，给出可执行的中文修正意图。
 /// 模型不可用时仍能维持循环不空转。
 pub struct LocalCritic;
@@ -92,8 +110,17 @@ impl LlmProvider for LocalCritic {
         if !advice.is_empty() {
             return Ok(format!("视觉评估 {}：{}", field("aesthetic"), advice.join("；")));
         }
-        let worst = Some(field("worst")).filter(|s| !s.is_empty()).unwrap_or("未知");
-        Ok(format!("误差仍偏高，优先修正最差网格单元 {} 附近的构图，保持其余对象锁定", worst))
+        let intent = field("intent");
+        let scale = field("scale");
+        let contact = field("contact");
+        let spec = field("spec");
+        let miss = [("意图", intent), ("比例", scale), ("接触", contact), ("规格", spec)]
+            .into_iter().filter(|(_, v)| v.parse::<f64>().unwrap_or(0.0) > 0.05)
+            .map(|(k, v)| format!("{}未落地({})", k, v)).collect::<Vec<_>>();
+        if !miss.is_empty() {
+            return Ok(format!("优先修正：{}。网格误差只作辅证，不要为了网格改已经站住的构图", miss.join("、")));
+        }
+        Ok("主项已站住。网格亮度差只是辅证，不要为了网格去改已经成立的接触、比例和意图对象".into())
     }
 }
 
@@ -180,8 +207,18 @@ mod tests {
         let c = LocalCritic;
         let with = c.critique("worst=(1,2);aesthetic=0.610;advice=树林 悬空：脚下没有承托面|主体偏小|画面过碎;revision=3", "x").unwrap();
         assert!(with.contains("0.610") && with.contains("树林 悬空") && with.contains("主体偏小") && !with.contains("画面过碎"), "{}", with);
-        let without = c.critique("worst=(1,2);aesthetic=1.000;advice=;revision=3", "x").unwrap();
-        assert!(without.contains("(1,2)"), "{}", without);
+        let without = c.critique("worst=(1,2);aesthetic=1.000;advice=;grid=0.120;revision=3", "x").unwrap();
+        assert!(!without.contains("优先修正最差网格"), "{}", without);
+        assert!(without.contains("辅证") || without.contains("不要为了网格"), "{}", without);
+    }
+
+    #[test]
+    fn repair_score_prefers_actionable_misses_over_grid_error() {
+        let grounded = RepairSignals { intent_miss: 0.0, scale_miss: 0.0, contact_miss: 0.0, spec_miss: 0.0, aesthetic: 0.95, grid: 0.18, gates: 0.0 };
+        let floating = RepairSignals { intent_miss: 0.0, scale_miss: 0.4, contact_miss: 1.0, spec_miss: 0.0, aesthetic: 0.90, grid: 0.04, gates: 0.0 };
+        assert!(repair_score(&grounded) < repair_score(&floating), "站住且比例对的画面，即使网格误差更大，也应优于悬空且比例错的画面");
+        let missing = RepairSignals { intent_miss: 1.0, ..grounded };
+        assert!(repair_score(&missing) > repair_score(&grounded));
     }
     #[test]
     fn rejected_programs_are_reported_and_fed_back() {

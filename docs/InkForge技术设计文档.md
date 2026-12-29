@@ -1219,3 +1219,86 @@ inkforge-main/
 | 2026-12-28 | 追加 §16.13：标称身高与 true_scale、非等比拉伸/隐藏槽位/人物预置、规格卡数据化与逐点偏差、auto_shade 自动明暗、`bake` 成品目录与过期检测、to_segments 闭合边修复、区域越界容差、critic 只评新对象、override_slot 相对量、真实模型 dv1→dv3 复测 |
 | 2026-12-28 | 追加 §16.14：真实模型 dv4~dv7 复测；true_scale 无 h 时取区域内最大可行尺寸、评审扣分字段改名、同类同对象新关系取代旧关系（改变 §16.7 必须先 delete 的约定）、继承姿态跟随派生变换 |
 | 2026-12-28 | 版本号统一为 `0.1.0`（仅根 `Cargo.toml` 维护，CLI / MCP 读 `CARGO_PKG_VERSION`）；本文 §1、§14 版本表中的 0.4.0 / v0.6.0 为历史标注，详见 `docs/文档体系与维护规范.md` §7 |
+| 2026-12-29 | 追加 §16.15：召回 / 画风 / 几何求解与端口 / 区域锁定与飞轮 / DXF HATCH·DIMENSION / Batch Schema 接到 deliver、compose 与渲染 |
+| 2026-12-29 | 追加 §16.16：critic 主修复信号改为意图/比例/接触/规格，规格卡补顺序与鼓包，齿轮/法兰/螺栓按参数重建 |
+| 2026-12-29 | 追加 §16.17：人物 hold/lead 姿态，compose lead/hold 关系管附着、缰绳与手部遮挡，真实模型复测 dv8 |
+
+### 16.15 把库函数接到 deliver、构图与渲染
+
+> **日期**：2026-12-29 · **锚定**：`main` / `c276d5d`（工作区 dirty，未提交） · **真源**：`crates/app/src/{flow.rs,serve.rs}`、`crates/commands/src/compose.rs`、`crates/exporters/src/{lib.rs,ir.rs,style.rs,region_edit.rs}`、`crates/providers/src/{lib.rs,schema.rs,prompts.rs}`、`crates/render/src/skia.rs` · 协议见 `docs/LLM交互协议与离线Prompt.md` §14
+
+前三笔提交加入了局部求解、端口装配、画风、模板召回、结构化输出和飞轮导出，但主路径仍走旧摘要、平涂和纯 LINE DXF。本节只接线，不改默认画面。
+
+**1. 模板召回进入规划摘要**：`flow.rs` 的 critic 状态与 MCP `inkforge_generate` 改为 `state_summary_with_recall(intent)`。deliver 本轮真实模型的 SFT 样本已带 `[recall_motifs]: 树林(h=9m,slots=trunk/canopy)`。测试：`critic_state_includes_recalled_motifs_for_the_intent`、`recall_summary_lists_pose_slots_and_height_for_mentioned_motifs`。
+
+**2. 画风只走视觉路径**：`INKFORGE_STYLE=sketch|ink|tech` 时，`exporters::svg` 与 skia `render_rgba` 在 DisplayList 上调用 `apply_style_postprocess`；jitter 覆盖 cubic（模板轮廓）。未设置时指令流与改前一致。DXF / verify 几何通道不套画风。实测：同一法兰+毛驴场景，默认 SVG 16953 字节、sketch 36813 字节；effect/skia PNG 均变化；DXF 字节不变。`examples/test-*.jsonl` 回放 14/14 PNG 与改前基线逐字节一致。
+
+**3. 几何求解与端口装配进入 compose**：新增关系 `concentric` / `center_distance` / `equal_radius` / `tangent` / `center_h` / `center_v` / `symmetric` / `snap`。盒布局之后调用 `exporters::solver::ConstraintGraph`；`snap` 调用 `assembly::snap_part_to_port`。模板可声明 `ports`；法兰盘有 `center`/`bolt_0..7`，六角螺栓有 `shank`/`head`。关系门禁复核端口重合与圆心约束。测试：`compose_concentric_and_snap_use_the_geometric_solver_and_ports`。
+
+**4. 区域划分与飞轮进入 deliver / inspect**：cubic 锚点改为路径包围盒中心（原先恒为原点，模板会被误判到区域外）。deliver 注册背景区后，按 `partition_by_region` 锁定区外对象；本轮锁定 4 个。`inkforge_inspect` 增加 `region_edit`。critic 结束后写 `deliver-sft.jsonl` / `deliver-dpo.jsonl`。测试：`cubic_motif_anchor_uses_path_bbox_not_origin`、`inspect_reports_region_edit_partition`、`flywheel_records_keep_rejected_programs_as_dpo_pairs`。
+
+**5. DXF 主路径导出 HATCH / DIMENSION**：`dxf_from_ir` 对有填充的闭合形调用 `dxf_hatch_rect`，并按对象跨度调用 `dxf_dimension_linear`。不增加 `LINE` 条数（verify 仍数 LINE）。deliver 的 `drawing.dxf` 含 HATCH 39、DIMENSION 9。测试：`dxf_export_emits_hatch_for_fills_and_dimension_for_object_spans`。DXF 字节相对旧主路径会变，PNG 默认回放不变。
+
+**6. Batch Schema 约束构图字段**：`BATCH_JSON_SCHEMA` 写入 `compose.parts`、`relations.rel` 枚举（含新关系）以及 `define_motif.motif`（含 parts/ports）。规划 Prompt 同步列出新关系与 `recalled_motifs`。测试：`schema_constrains_compose_parts_relations_and_define_motif`。
+
+**验证**：`cargo test --workspace --features full` 178 通过；默认与 full 构建零警告；示例回放 14/14 PNG 与 `c276d5d` 基线一致；`inkforge deliver` 完成区域锁定、critic、STEP Pass 与飞轮导出；仓库与 deliver 产物未检出 omlx key。
+
+### 16.16 追加：可行动评判、规格卡路径核对、参数化工程零件
+
+> **日期**：2026-12-29 · **锚定**：`main` / `c276d5d`（工作区 dirty，未提交） · **真源**：`crates/providers/src/{critic.rs,prompts.rs}`、`crates/app/src/flow.rs`、`crates/motifs/src/{def.rs,lib.rs}` · 协议见 `docs/LLM交互协议与离线Prompt.md` §15 · 本节只追加落地结论，不改写 §16.13-9 当时对规格卡与 auto_shade 的判断
+
+批准范围是先改评判，再做规格卡和参数化 CAD。auto_shade 的体积明暗、矢量化按部位分槽仍未做。
+
+**1. critic 主分数改为模型改得动的信号**：`repair_score` = `1.2·intent_miss + scale_miss + contact_miss + 0.8·spec_miss + 0.5·(1−aesthetic) + gates + 0.15·grid`。意图看本轮新对象是否画出意图点名的模板；比例看有标称身高的新对象是否按真实身高成比；接触取 `1 − grounding`；规格/自检看模板自检与规格卡 notes。网格亮度差只乘 0.15。证据串增加 `intent/scale/contact/spec/grid`。`LocalCritic` 在 advice 为空时不再要求去修最差网格单元。评审 Prompt 把网格误差标成辅证。测试：`repair_score_prefers_actionable_misses_over_grid_error`、`local_critic_prefers_aesthetic_advice`。本轮 `deliver` 实测：best score=0.01628 @rev7；有一轮因 `duplicate_iou` 得 3.17276 被丢弃；保留轮的评审明确把 intent/scale/contact/spec 当主项、网格当辅证。
+
+**2. 规格卡补顺序和点间鼓包**：关键点都落在轮廓上之后，`spec_path_misses` 再查沿轮廓顺序，以及相邻关键点之间轮廓是否鼓出两端包围盒（阈值 `max(2·tol, 0.04)`）。逆序与驼峰之间额外鼓包会进入 lint / deliver 回灌。测试：`spec_card_is_data_and_lint_reports_each_keypoint_deviation`。既有合格骆驼规格卡仍通过。
+
+**3. 齿轮 / 法兰盘 / 六角螺栓按 label 参数重建**：`齿数=` 重画齿廓，`孔数=` 重布螺栓孔并同步 `bolt_0..bolt_{n-1}` 端口，`孔径=` 改中心孔，`规格=M12` 加粗螺杆。参数在 `unit_parts` / `ports_of` 按实例生效，不进按模板名缓存的 `Resolved`。不写参数时齿廓仍是 32 点默认图标，法兰仍 8 孔。测试：`cad_motifs_rebuild_from_label_params_and_keep_default_icon`；默认法兰+螺栓 snap 测试仍通过。
+
+**仍未纳入本轮**：auto_shade 仍是几何月牙；矢量化槽位仍按颜色命名。救生艇 480×320 的 WCAG 3.99 仍是已知小尺寸门禁，本轮回放该条 verify 仍 `consistent:false`。
+
+**验证**：`cargo test --workspace --features full` 180 通过；默认与 full 构建零警告；示例回放 14/14 PNG 与改前基线逐字节一致；`inkforge deliver` 区域外锁定 4 个对象、STEP Pass、飞轮 3 条；仓库与 deliver 产物未检出 omlx key。
+
+### 16.17 追加：持物与牵绳姿态、手对缰绳的附着与遮挡
+
+> **日期**：2026-12-29 · **锚定**：`main` / `c276d5d`（工作区 dirty，未提交） · **真源**：`crates/motifs/assets/{person.json,donkey.json}`、`crates/motifs/src/{def.rs,tether.rs}`、`crates/kernels/src/layout.rs`、`crates/commands/src/{compose.rs,lib.rs}`、`crates/exporters/src/{ir.rs,aesthetics.rs}`、`crates/evidence/src/lib.rs`、`crates/providers/src/{lib.rs,prompts.rs,schema.rs}`、`crates/app/src/flow.rs` · 协议见 `docs/LLM交互协议与离线Prompt.md` §16
+
+**1. 姿态**：阿里巴巴新增 `hold`（屈肘持物）与 `lead`（伸手牵绳），拳头带指缝，五官朝伸手一侧偏。正面人物只有摆出这两种姿态时才响应 `facing`。握持姿态总在其他姿态之后应用，`lead+walk` 不会把手甩开；模板自带且碰着这只手的持物（刀、矛）跟手移动，拄地长杆只横移。毛驴新增 `bridle`：笼头带加 `rein_ring`，挂在 `head` 上，先于其他姿态应用，派生变换和低头、回头都会带着它走。派生层把手臂转开或换掉头形时不继承对应姿态，`motifs/成品/` 已重新烘焙。
+
+**2. 锚点**：`grip_anchor` / `tether_anchor` 从实例变换后的几何现算，取手心和 `rein_ring`；没有笼头的模板退到头的前下方或轮廓前侧。
+
+**3. compose 关系 `lead` / `hold`**：`a` 是持有者，`b` 是目标。求解前引擎给 a 加上姿态、去掉冲突的 `raise`、收起该手自带的持物；lead 再给 b 戴笼头并让双方相向。同一对对象的 `left_of` / `right_of` 只决定左右，b 从 `distribute` 中移出。`kernels::layout` 新增 `Reach`，把两锚点的水平间距约束成 a 身高的倍数：求解取 0.24，冲突时放宽到 0.06–0.6，复核按此区间。两个角色的落地方式不冲突时脚底对齐。hold 是 b 的 `at` 点贴到拳心。定下来的 `hand`、`side`、`at`、`occlusion`、`ground` 写回持久关系，relayout 沿用。重新声明已有对象时，只要牵涉握持关系就同步更新 z_order。
+
+**4. 缰绳与遮挡**：缰绳不是独立对象。DisplayList 和证据光栅按持久关系从两端锚点生成，对象一动它就跟着动，删除关系即消失。`occlusion`：`behind` 为 b 在 a 身后、绳头压在拳下（lead 默认）；`grip` 为 b 在身体前、拳心提到 b 与绳之上（hold 默认）；`front` 为 b 整个在前。同批显式 `front` 优先。视觉评估对被拿着的物体免查接地，对相连的一对免查相切。
+
+**5. 意图动词成为可查事实**：`lead_intent` 从“X 牵着 Y”“Y 被 X 牵着”认出双方。本地 provider 直接写 lead；deliver 发现没牵上时 intent 加 0.5，并把补救写法放在 advice 第一条。测试：`grip_poses_reach_out_toward_the_facing_side`、`carried_prop_follows_the_hand_in_grip_poses`、`compose_lead_turns_both_sides_and_keeps_the_rein_within_reach`、`compose_lead_honours_explicit_front_and_rejects_handless_holder`、`compose_hold_attaches_the_prop_to_the_hand`、`rein_is_drawn_between_anchors_and_tucked_under_the_fist`、`lead_verb_in_intent_is_a_checkable_fact`。
+
+**6. 真实模型复测 dv8**：原句“在背景区画阿里巴巴牵着一匹马，旁边站着一头骆驼，人和动物都站在地面上，按真实身高比例”，omlx `Qwen3.8-27B`。第一轮模型就写了 `lead(a=阿里巴巴, b=马, side=right)`，四项主信号为 0，aesthetic 0.978，score 0.0280 并保留。第二轮补了地面矩形、没被保留，第三轮空批次。回放图 `output/exp-real-model-dv8.png`：人伸手握住绳，绳连到马的笼头环，马头朝人。
+
+**仍有限制**：人物身体仍是正面画法，没有侧面行走；同一人第二条握持关系用垂下的另一只手；`scene_json` 本来就不归档关系，从它看不到缰绳；hold 的精确附着会拒绝挪动握持手臂锚点的微调；“拿着”类动词尚未计入 intent。
+
+**验证**：`cargo test --workspace --features full` 187 通过，零警告；示例回放 14/14 PNG 与基线逐字节一致；仓库与 deliver 产物未检出 omlx key。
+
+### 16.18 追加：人物骨架、动作库、互动关系、外观与道具
+
+> **日期**：2026-12-29 · **锚定**：`main` / `c276d5d`（工作区 dirty，未提交） · **真源**：`crates/motifs/src/{rig.rs,def.rs,tether.rs,trace.rs}`、`crates/motifs/assets/prop_*.json`、`crates/commands/src/{act.rs,compose.rs}`、`crates/exporters/src/{ir.rs,aesthetics.rs,lib.rs}`、`crates/providers/src/{lib.rs,prompts.rs,schema.rs}`、`crates/app/src/{flow.rs,library.rs}` · 协议见 `docs/LLM交互协议与离线Prompt.md` §17
+
+§16.17 末尾列出的限制在本节处理。
+
+**1. 骨架（`rig.rs`）**：从正面模板量出比例、服装色、帽子胡子、配饰和手持物，按视角（front / three_quarter / side / back）和关节角度重画整个人。肢体分上臂、前臂、大腿、小腿，另有腰、胯、颈。判定只看几何和数据，烘焙后的成品同样可用。只改表情、脸型、手型时保留原身；不写新参数时绘制路径不变。
+
+**2. 动作**：跑、坐、跪、蹲、弯腰、躺、打斗、双手抱、扛、骑、靠、伸手、指向、拥抱、回头、回头牵，hold / lead 可叠加。`posed_height` 按站立比例折算当前姿态的可见高度，`true_scale`、`preview --true-scale` 和 `scale_miss` 都用它。
+
+**3. 握持补全**：第二条握持关系给另一只手加 `hold_l` / `lead_l`。手臂被派生转开的人物（指路人）改走骨架，左右都能牵。b 也是人时 lead 变成牵手：两边摆 `reach`，二分臂角让两手在同一地面上等高，不画缰绳。带 `grip` 端口的道具按端口握、朝外、没给尺寸时按真实比例。`override_slot` 相对微调后，手里的东西和互动中的人物自动重排。
+
+**4. 互动关系（`act.rs`）**：ride、sit_on、lean_on、in、face、look_at、point_at、give、hug、chase、confront。求解前写入姿态和朝向，去掉与之冲突的 on、对齐和次序；a 原来踩的地面转给承托物。未定尺寸的一方跟随另一方的真实比例（`auto_scale`）。骑乘把远侧腿臂画到坐骑身后并补缰绳；拥抱时对方的手臂盖到身前；船舷挡住下身。`in` 的泛称“船”在载人时改用木船，明写“船体”等仍是工程线稿。give 带 `item` 时展开成两条 hold。视觉评估对被托着的人免查接地，对互动双方免查相切。
+
+**5. 外观与素材**：表情、脸型、发型、胡须、帽子、服装、体型（含驼背老人）、手型；`crowd=N` + `seed` 生成各不相同的人群。模板可用 `"figure":{…}` 固定外观，新增预置国王、骑士、村民、少女、游侠。内置道具 8 件（油灯、长剑、斧头、柴捆、钱袋、手杖、火把、盾牌）和木凳、木桌、木船，内置模板共 37 个。
+
+**6. 自定义与矢量化**：模板写 `"rig":"human"`，缺槽位时按轮廓估计比例。`inkforge vectorize --human`（MCP `human:true` 或 `class:"human"`）按人体结构切出头、躯干、四肢并绑定骨架。
+
+**7. 意图与归档**：`act_intents` 识别拿着、骑着、坐在、递给、拥抱、追赶、对峙、指向等说法，本地 provider 直接落实；deliver 对缺失的互动（look_at 除外）同样计入 intent。有持久关系时 `scene_json` 输出 `relations` 以及语义对象的 name、label、bbox。
+
+**仍有限制**：骨架人物是程序化重画，细节少于手绘原身，原模板里形状特殊的配饰只能近似；分节身体以两段为单位，没有透视缩短。同一人群共用一套调色板。两人身高悬殊到臂角无解时两手仍相接，但一方脚会离地。自定义角色的四肢识别要显式开启。本轮没有做真实模型复测。
+
+**验证**：`crates/motifs/tests/figure.rs` 与 `act_tests` 等新增测试；`cargo test --workspace --features full` 199 通过，零警告；示例回放 14/14 PNG 与基线逐字节一致；`motifs/成品/` 已重新烘焙。

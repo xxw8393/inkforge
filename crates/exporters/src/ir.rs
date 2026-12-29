@@ -211,6 +211,10 @@ pub fn build_display_list(
     let placements = super::layout::place_texts(doc);
     let objs = doc.visible_objects(purpose);
     let mut ops = Vec::with_capacity(objs.len() * 2);
+    let tethers = motifs::tether::tethers(doc);
+    let mut hands: Vec<(usize, String)> = Vec::new();
+    let acts: Vec<_> = if doc.relations.is_empty() { Vec::new() } else { motifs::tether::acts(doc).into_iter().filter(|a| matches!(a.kind, "ride" | "hug")).collect() };
+    let mut limbs: Vec<(usize, String)> = Vec::new();
 
     for o in objs {
         let role = doc.role_of(&o.layer);
@@ -228,6 +232,8 @@ pub fn build_display_list(
                 };
                 let frame = Frame { x0: bbox.min_x, y0: bbox.min_y, x1: bbox.max_x, y1: bbox.max_y };
                 for Part { shape, style, slot } in motif(label, &frame) {
+                    let fist = if tethers.is_empty() { None } else { slot.clone().filter(|s| motifs::is_hand(s)) };
+                    let limb = if acts.is_empty() { None } else { slot.clone().filter(|s| acts.iter().any(|a| (a.a == o.id && a.tucks(s)) || (a.b == o.id && a.wraps(s)))) };
                     // 槽位覆盖：若存在 slot_overrides[slot]，直接替换模板原部件而非叠画
                     let ir_shape = if let Some(slot_name) = slot {
                         if let Some(patch) = o.slot_overrides.get(&slot_name) {
@@ -252,6 +258,9 @@ pub fn build_display_list(
                             ],
                         });
                     }
+                    if let Some(l) = limb { limbs.push((ops.len(), l)); }
+                    else if let Some(h) = fist { hands.push((ops.len(), h)); }
+
                     ops.push(DisplayOp {
                         id: o.id,
                         layer: o.layer.clone(),
@@ -342,7 +351,96 @@ pub fn build_display_list(
             }
         }
     }
-    ops
+    if limbs.is_empty() { return if tethers.is_empty() { ops } else { weave_tethers(ops, hands, &tethers, theme) }; }
+    let (ops, hands) = weave_limbs(ops, hands, limbs, &acts);
+    if tethers.is_empty() { ops } else { weave_tethers(ops, hands, &tethers, theme) }
+}
+
+/// 肢体穿插：骑手的远侧腿藏到坐骑身后，拥抱时两人的手臂互相搭在对方身上。
+fn weave_limbs(ops: Vec<DisplayOp>, hands: Vec<(usize, String)>, limbs: Vec<(usize, String)>, acts: &[motifs::tether::Act])
+    -> (Vec<DisplayOp>, Vec<(usize, String)>) {
+    // 目标位置 → 插入项：(插入在第几笔之前, 原下标, 宿主)
+    let mut moves: Vec<(usize, usize, usize)> = Vec::new();
+    for a in acts {
+        let span = |id: Id| Some((ops.iter().position(|o| o.id == id)?, ops.iter().rposition(|o| o.id == id)?));
+        let (Some((a0, a1)), Some((b0, b1))) = (span(a.a), span(a.b)) else { continue };
+        for (i, s) in &limbs {
+            let id = ops[*i].id;
+            if id == a.a && a.tucks(s) && b0 < a0 { moves.push((b0, *i, b0)); }
+            else if id == a.b && a.wraps(s) && b1 < a1 { moves.push((a1 + 1, *i, a1)); }
+        }
+    }
+    let moved: std::collections::HashSet<usize> = moves.iter().map(|m| m.1).collect();
+    let mut order: Vec<(usize, usize)> = Vec::with_capacity(ops.len());
+    for i in 0..=ops.len() {
+        order.extend(moves.iter().filter(|m| m.0 == i).map(|m| (m.1, m.2)));
+        if i < ops.len() && !moved.contains(&i) { order.push((i, i)); }
+    }
+    let mut index = vec![0; ops.len()];
+    let out = order.iter().enumerate().map(|(n, &(i, host))| {
+        index[i] = n;
+        DisplayOp { layer: ops[host].layer.clone(), role: ops[host].role, z: ops[host].z, ..ops[i].clone() }
+    }).collect();
+    // 交错后对象不再连续占据一段；拳心所在段取近侧主体
+    (out, hands.into_iter().map(|(i, h)| (index[i], h)).collect())
+}
+
+fn rein_ops(t: &motifs::tether::Tether, host: &DisplayOp, holder: &DisplayOp, theme: Theme) -> Vec<DisplayOp> {
+    let (main, tail) = t.rein();
+    let w = (t.size * 0.016).clamp(1.4, 5.0);
+    let op = |d: &str, col: &str, w: f64| DisplayOp {
+        id: holder.id, layer: host.layer.clone(), role: host.role, z: host.z, label: "缰绳".into(),
+        shape: IrShape::Cubic { d: d.into(), closed: false }, paint: default_stroke_paint(col, w, Vec::new()),
+        clip: None, composite: BlendMode::SourceOver, shadow: 0.0, origin: holder.origin, confidence: holder.confidence,
+        revision: holder.revision, explanation: holder.explanation.clone(),
+    };
+    if theme == Theme::Diagnostic { return vec![op(&main, origin_hex(holder.origin), 1.2), op(&tail, origin_hex(holder.origin), 1.2)]; }
+    [tail, main].iter().flat_map(|d| [op(d, "#2a1a10", w * 1.7), op(d, "#8a5a32", w)]).collect()
+}
+
+/// 把缰绳和握着它的拳心插进绘制流：拳心始终压住绳头；b 在身前且为 grip 时拳心提到 b 之上。
+fn weave_tethers(ops: Vec<DisplayOp>, hands: Vec<(usize, String)>, tethers: &[motifs::tether::Tether], theme: Theme) -> Vec<DisplayOp> {
+    use motifs::tether::Occlusion;
+    use std::collections::{HashMap, HashSet};
+    let mut span: HashMap<Id, (usize, usize)> = HashMap::new();
+    // 肢体穿插后同一对象可能分成几段，取最长的一段作主体
+    let mut i = 0;
+    while i < ops.len() {
+        let mut e = i;
+        while e + 1 < ops.len() && ops[e + 1].id == ops[i].id { e += 1; }
+        let s = span.entry(ops[i].id).or_insert((i, e));
+        if e - i > s.1 - s.0 { *s = (i, e); }
+        i = e + 1;
+    }
+    let mut before: HashMap<usize, Vec<DisplayOp>> = HashMap::new();
+    let mut lifted: HashSet<usize> = HashSet::new();
+    for t in tethers {
+        let (Some(&(h0, _)), Some(&(t0, t1))) = (span.get(&t.holder), span.get(&t.target)) else { continue };
+        let fist: Vec<usize> = hands.iter().filter(|(i, h)| ops[*i].id == t.holder && *h == t.hand && !lifted.contains(i)).map(|(i, _)| *i).collect();
+        let Some(&f0) = fist.first() else { continue };
+        if t0 < h0 {
+            if t.rope() { before.entry(f0).or_default().extend(rein_ops(t, &ops[f0], &ops[f0], theme)); }
+            continue;
+        }
+        let host = &ops[t1];
+        let slot = before.entry(t1 + 1).or_default();
+        if t.rope() { slot.extend(rein_ops(t, host, &ops[f0], theme)); }
+        // 对象被挪到身前时（含跨图层），lead 的拳心依然压住绳头
+        if t.occlusion == Occlusion::Grip || (t.lead && t.occlusion == Occlusion::Behind) {
+            for i in fist {
+                lifted.insert(i);
+                slot.push(DisplayOp { layer: host.layer.clone(), role: host.role, z: host.z, ..ops[i].clone() });
+            }
+        }
+    }
+    let n = ops.len();
+    let mut out = Vec::with_capacity(n + 8);
+    for (i, o) in ops.into_iter().enumerate() {
+        if let Some(v) = before.remove(&i) { out.extend(v); }
+        if !lifted.contains(&i) { out.push(o); }
+    }
+    if let Some(v) = before.remove(&n) { out.extend(v); }
+    out
 }
 
 /// 视口计算：若 Document 声明了显式逻辑视口（如 Canvas IR 900×560），优先锁定之；
@@ -720,6 +818,24 @@ pub fn dxf_from_ir(ops: &[DisplayOp]) -> String {
             }
         }
     }
+    // 填充闭合形出剖面线；每个对象跨度出一条线性尺寸。不改 LINE 条数。
+    let mut spans: std::collections::BTreeMap<u64, (String, ink_core::BBox)> = std::collections::BTreeMap::new();
+    for op in ops {
+        if op.is_text() { continue; }
+        let b = op.bbox();
+        if op.paint.fill.is_some() && b.max_x > b.min_x && b.max_y > b.min_y {
+            s.push_str(&crate::assembly::dxf_hatch_rect(&op.layer, b.min_x, b.min_y, b.max_x, b.max_y, 4.0));
+        }
+        spans.entry(op.id).and_modify(|(_, bb)| {
+            bb.min_x = bb.min_x.min(b.min_x); bb.min_y = bb.min_y.min(b.min_y);
+            bb.max_x = bb.max_x.max(b.max_x); bb.max_y = bb.max_y.max(b.max_y);
+        }).or_insert((op.layer.clone(), b));
+    }
+    for (layer, b) in spans.values() {
+        if b.max_x - b.min_x > 1e-6 {
+            s.push_str(&crate::assembly::dxf_dimension_linear(layer, b.min_x, b.max_y, b.max_x, b.max_y, 8.0));
+        }
+    }
     s.push_str("0\nENDSEC\n0\nEOF\n");
     s
 }
@@ -754,5 +870,20 @@ mod tests {
         for ink in [Ink::Shade, Ink::Light, Ink::Shadow, Ink::Glow] {
             assert!(paint_for_motif_part(Style::Fill { ink, line: false }, "山洞", 200.0, "#000", Theme::Diagnostic, None).is_none());
         }
+    }
+
+    #[test]
+    fn dxf_export_emits_hatch_for_fills_and_dimension_for_object_spans() {
+        let op = DisplayOp {
+            id: 1, layer: "剖面".into(), role: LayerRole::Foreground, z: 0, label: "板".into(),
+            shape: IrShape::Polygon { points: vec![(0.0, 0.0), (40.0, 0.0), (40.0, 20.0), (0.0, 20.0)] },
+            paint: Paint { fill: Some("#cccccc".into()), stroke: Some("#111111".into()), stroke_width: 1.0, ..Paint::default() },
+            clip: None, composite: BlendMode::SourceOver, shadow: 0.0, origin: Origin::Geometric,
+            confidence: 1.0, revision: 1, explanation: String::new(),
+        };
+        let dxf = dxf_from_ir(&[op]);
+        assert!(dxf.contains("HATCH"), "{}", dxf);
+        assert!(dxf.contains("DIMENSION"), "{}", dxf);
+        assert!(dxf.contains("40.0") || dxf.contains("40.000"), "宽度尺寸：{}", dxf);
     }
 }

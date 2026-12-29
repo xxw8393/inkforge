@@ -16,10 +16,12 @@ pub struct TraceOptions {
     pub tolerance: f64,
     /// 去掉原图自带的接触阴影并换成模板标准阴影
     pub shadow: bool,
+    /// 按人体结构识别头、躯干、四肢并绑定骨架
+    pub human: bool,
 }
 
 impl Default for TraceOptions {
-    fn default() -> Self { TraceOptions { colors: 5, class: Class::Prop, faces: Facing::Front, tolerance: 1.2, shadow: true } }
+    fn default() -> Self { TraceOptions { colors: 5, class: Class::Prop, faces: Facing::Front, tolerance: 1.2, shadow: true, human: false } }
 }
 
 const ROLES: [Ink; 7] = [Ink::Primary, Ink::Secondary, Ink::Accent, Ink::Skin, Ink::Hair, Ink::Metal, Ink::Dark];
@@ -213,6 +215,44 @@ fn to_cubic(p: &[(f64, f64)], map: &dyn Fn((f64, f64)) -> (f64, f64)) -> String 
     s
 }
 
+struct BodyZone { slot: &'static str, mask: Vec<bool>, rect: [usize; 4] }
+
+/// 按站立人形的轮廓切分部位：颈部取上半段最窄处，胯部在中线，手臂在躯干两侧。
+fn body_zones(fg: &[bool], w: usize, h: usize, [x0, y0, x1, y1]: [usize; 4]) -> Vec<BodyZone> {
+    let bh = y1 - y0;
+    let rows: Vec<Option<(usize, usize)>> = (0..h).map(|y| {
+        let a = (x0..x1).find(|&x| fg[y * w + x])?; let b = (x0..x1).rev().find(|&x| fg[y * w + x])?; Some((a, b + 1)) }).collect();
+    let width = |y: usize| rows[y].map(|(a, b)| b - a).unwrap_or(0) as f64;
+    let at = |f: f64| (y0 + (bh as f64 * f) as usize).min(y1 - 1);
+    let widest = (y0..at(0.2)).map(width).fold(1.0, f64::max);
+    let neck = (at(0.1)..at(0.36).max(at(0.1) + 1)).filter(|&y| y > y0).min_by(|&a, &b| width(a).total_cmp(&width(b)))
+        .filter(|&y| width(y) < 0.92 * widest.max(width(at(0.08)))).unwrap_or(at(0.22));
+    let (hx0, hx1) = (y0..neck).filter_map(|y| rows[y]).fold((x1, x0), |m, r| (m.0.min(r.0), m.1.max(r.1)));
+    let (hx0, hx1) = if hx1 > hx0 { (hx0, hx1) } else { (x0, x1) };
+    let cx = ((hx0 + hx1) / 2).max(1);
+    let mut ws: Vec<f64> = (neck..at(0.6).max(neck + 1)).map(width).collect();
+    ws.sort_by(f64::total_cmp);
+    let med = ws.get(ws.len() / 2).copied().unwrap_or(4.0).min(bh as f64 * 0.6);
+    let core = (med * 0.33) as usize;
+    let (tx0, tx1) = (cx.saturating_sub(core).max(x0), (cx + core).min(x1).max(cx + 1));
+    let (crotch, wrist, ankle) = (at(0.58).max(neck + 1).min(y1), at(0.6), at(0.93));
+    let mid_arm = (neck + wrist) / 2 + (wrist.saturating_sub(neck)) / 3;
+    let rects: [(&str, [usize; 4]); 10] = [
+        ("leg_l", [x0, crotch, cx, ankle]), ("leg_r", [cx, crotch, x1, ankle]),
+        ("foot_l", [x0, ankle, cx, y1]), ("foot_r", [cx, ankle, x1, y1]),
+        ("robe", [tx0, neck, tx1, crotch]),
+        ("arm_l", [x0, neck, tx0, mid_arm]), ("arm_r", [tx1, neck, x1, mid_arm]),
+        ("hand_l", [x0, mid_arm, tx0, crotch]), ("hand_r", [tx1, mid_arm, x1, crotch]),
+        ("head", [x0, y0, x1, neck]),
+    ];
+    rects.into_iter().map(|(slot, mut rect)| {
+        let mut mask = vec![false; w * h];
+        for y in rect[1]..rect[3].max(rect[1]) { for x in rect[0]..rect[2].max(rect[0]) { if y < h && x < w { mask[y * w + x] = fg[y * w + x]; } } }
+        if slot == "head" { rect = [hx0, y0, hx1, neck]; }
+        BodyZone { slot, mask, rect }
+    }).collect()
+}
+
 /// RGBA 参考图 → 模板定义。
 pub fn trace(rgba: &[u8], w: u32, h: u32, name: &str, opt: &TraceOptions) -> Result<MotifDef, String> {
     let (w, h) = (w as usize, h as usize);
@@ -262,7 +302,46 @@ pub fn trace(rgba: &[u8], w: u32, h: u32, name: &str, opt: &TraceOptions) -> Res
     }
     let min_area = (0.0004 * n_fg as f64).max(6.0);
     let mut palette: Vec<(String, String)> = Vec::new();
-    for (i, &c) in order.iter().enumerate() {
+    if opt.human {
+        let zones = body_zones(&fg, w, h, [x0, y0, x1, y1]);
+        let mode = |z: &BodyZone| -> Option<usize> {
+            let mut n = vec![0usize; centers.len()];
+            z.mask.iter().enumerate().for_each(|(i, &m)| if m { n[label[i]] += 1 });
+            (0..n.len()).filter(|&c| n[c] > 0).max_by_key(|&c| (n[c], c))
+        };
+        let face = zones.iter().find(|z| z.slot == "head").unwrap();
+        let skin = { let [a, b, c, d] = face.rect; let mut n = vec![0usize; centers.len()];
+            for y in (b + (d - b) * 2 / 5)..(b + (d - b) * 4 / 5) { for x in (a + (c - a) / 4)..(c - (c - a) / 4) { if face.mask[y * w + x] { n[label[y * w + x]] += 1; } } }
+            (0..n.len()).max_by_key(|&c| n[c]).unwrap() };
+        let cloth = ["robe", "arm_r", "leg_r"].iter().filter_map(|s| zones.iter().find(|z| z.slot == *s).and_then(mode)).chain(order.iter().copied())
+            .find(|&c| c != skin).unwrap_or(skin);
+        // 其余颜色按面积分配剩余角色
+        let mut roles: Vec<(Ink, &str)> = vec![(Ink::Primary, "primary"); centers.len()];
+        let mut free = [(Ink::Secondary, "secondary"), (Ink::Accent, "accent"), (Ink::Hair, "hair"), (Ink::Metal, "metal"), (Ink::Dark, "dark")].into_iter();
+        for &c in &order {
+            roles[c] = if c == skin { (Ink::Skin, "skin") } else if c == cloth { (Ink::Primary, "primary") } else { free.next().unwrap_or((Ink::Dark, "dark")) };
+            palette.push((roles[c].1.into(), hex(centers[c])));
+        }
+        for z in &zones {
+            let Some(base) = mode(z) else { continue };
+            let mut layers = vec![base];
+            layers.extend(order.iter().copied().filter(|&c| c != base));
+            for (li, &c) in layers.iter().enumerate() {
+                let mask: Vec<bool> = (0..w * h).map(|i| z.mask[i] && (li == 0 || layers[li..].contains(&label[i]))).collect();
+                let mut sub = Vec::new();
+                for lp in contours(&mask, w, h) {
+                    let pf: Vec<(f64, f64)> = lp.iter().map(|&(x, y)| (x as f64, y as f64)).collect();
+                    if signed_area(&pf).abs() < min_area { continue; }
+                    let sp = simplify(&pf, opt.tolerance);
+                    if sp.len() >= 3 { sub.push(to_cubic(&sp, &map)); }
+                }
+                if sub.is_empty() { continue; }
+                parts.push(PartDef { part: Part { shape: Shape::Cubic { d: sub.join(" "), closed: true }, style: Style::Fill { ink: roles[c].0, line: false },
+                    slot: (li == 0).then(|| z.slot.to_string()) }, detail: 0, before: None, of: (li > 0).then(|| z.slot.to_string()) });
+            }
+        }
+    }
+    for (i, &c) in order.iter().enumerate().filter(|_| !opt.human) {
         let mask: Vec<bool> = label.iter().map(|&l| l != usize::MAX && rank[l] >= i).collect();
         let mut subpaths = Vec::new();
         for lp in contours(&mask, w, h) {
@@ -286,8 +365,8 @@ pub fn trace(rgba: &[u8], w: u32, h: u32, name: &str, opt: &TraceOptions) -> Res
     palette.push(("line".into(), hex([darkest[0] * 0.55, darkest[1] * 0.55, darkest[2] * 0.55])));
     let def = MotifDef {
         name: name.to_string(), keywords: vec![name.to_string()], base: None, fit: Some(Fit::Contain),
-        class: Some(opt.class), faces: Some(opt.faces), palette, parts, delta: Default::default(), poses: Vec::new(), joints: Vec::new(),
-        height: None, spec: None, auto_shade: false,
+        class: Some(if opt.human { Class::Character } else { opt.class }), faces: Some(if opt.human { Facing::Front } else { opt.faces }), palette, parts, delta: Default::default(), poses: Vec::new(), joints: Vec::new(),
+        height: opt.human.then_some(1.7), spec: None, auto_shade: false, ports: Vec::new(), figure: Vec::new(), rig: opt.human.then_some(true),
     };
     MotifDef::from_json(&def.to_json()).map_err(|e| format!("矢量化结果未通过模板校验：{}", e))
 }

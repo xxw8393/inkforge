@@ -29,7 +29,7 @@ description: 快速调整 inkforge 语义模板（毛驴、人物、骆驼等）
 | `neck+mane+head.rotate=40` | `+` 连成组一起动 |
 
 自然语言对照：回头→`pose=look_back`；低头/吃草→`pose=head_down`；抬头→`pose=head_up`；
-歪头→人物 `pose=tilt`；举手→`pose=raise`；指路→`arm_r+hand_r.rotate=-70`；摇尾→`tail.rotate=20`；倾斜→`rotate`；
+歪头→人物 `pose=tilt`；举手→`pose=raise`；持物→`pose=hold`；牵绳→`pose=lead`（这两种姿态按 `facing` 决定伸手方向，和别的对象相连时用 compose 的 `lead` / `hold` 关系）；戴笼头→`pose=bridle`；指路→`arm_r+hand_r.rotate=-70`；摇尾→`tail.rotate=20`；倾斜→`rotate`；
 胖子→`胖瘦=1.3`；孩子→`身高=1.1, head.scale=1.2`；光头→`hide=turban`。
 
 附属部件（`of`）随宿主动：转 `head` 时眼、耳、口鼻一起转。写错键/姿态/槽位时 notes 报
@@ -113,4 +113,18 @@ cargo test -p inkforge --features full library  # 加载、自检、槽位校验
 
 可派生槽位：四足兽←毛驴（leg_hind_far leg_fore_far tail leg_hind leg_fore neck body mane head ears saddle，
 关节 head ears neck tail leg_*；ears 挂在 head 上）；人物←阿里巴巴（robe sash arm_l arm_r hand_l hand_r head beard mustache turban foot_l foot_r，
-关节 neck arm_l arm_r foot_r；鞋挂在 robe 上；姿态 walk / raise / tilt）。人物预置示例：胖商人（robe+sash stretch 1.4 + 手臂外移）、高个卫兵（身高 2.0 + 长矛；自带 walk：握矛的右手不摆）、孩子（身高 1.15 + 大头 + 短发）、女子（头巾 through + 去胡子）。
+关节 neck arm_l arm_r foot_r；鞋挂在 robe 上；姿态 walk / raise / tilt / hold / lead）。人物预置示例：胖商人（robe+sash stretch 1.4 + 手臂外移）、高个卫兵（身高 2.0 + 长矛；自带 walk：握矛的右手不摆）、孩子（身高 1.15 + 大头 + 短发）、女子（头巾 through + 去胡子）。
+
+## 5. 人物骨架、外观与道具
+
+人物（含 head、hand_l、hand_r 的正面角色，或写了 `"rig":"human"` 的模板）都能用：
+
+- 动作 `pose=`：run sit kneel crouch bow lie fight carry shoulder ride lean reach point hug look_back look_back_lead；`pose=sit+hold` 可叠加。
+- 视角 `view=front|three_quarter|side|back`，朝左再加 `facing=left`。
+- 外观：`expr`（happy angry sad surprised scared sleep）`face` `hairstyle` `facial` `hat` `outfit` `build`（fat thin strong old child）`gesture`（fist open point）。取值不确定时故意写错一个，notes 会列全。
+- 关节（度）：`waist hip neck arm_r elbow_r leg_r knee_r` 及左侧 `_l`；0 下垂，90 向前。
+- 人群：`阿里巴巴(crowd=12, seed=3)`。
+- 固化到模板：`"base":"阿里巴巴","figure":{"hat":"helmet","outfit":"armor"}`，参考 `motifs/骑士.json`。
+- 和别的对象互动交给 compose：ride sit_on lean_on in face look_at point_at give hug chase confront lead hold。
+- 新做手持道具：正面朝右画，写 `"faces":"right","height":米,"ports":{"grip":[x,y]}`；坐具写 `"seat"` 端口。
+- 参考图矢量化人物：`inkforge vectorize 图.png 名字 --human`。

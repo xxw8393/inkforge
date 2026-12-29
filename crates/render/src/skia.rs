@@ -352,7 +352,8 @@ impl Renderer for SkiaRenderer {
 
 /// 兼容入口：内部唯一路径 `Document → DisplayList IR → render_ir_rgba`。
 pub fn render_rgba(doc: &Document, vp: Viewport, opts: &RenderOptions) -> Result<Vec<u8>, String> {
-    let ops = ir::build_display_list(doc, Theme::Delivery, RenderPurpose::Delivery, false);
+    let mut ops = ir::build_display_list(doc, Theme::Delivery, RenderPurpose::Delivery, false);
+    exporters::style::apply_current_style(&mut ops);
     render_ir_rgba(&ops, vp, opts)
 }
 

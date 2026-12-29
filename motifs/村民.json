@@ -1,0 +1,22 @@
+{
+ "name": "村民",
+ "match": [
+  "村民",
+  "农夫",
+  "樵夫"
+ ],
+ "height": 1.72,
+ "base": "阿里巴巴",
+ "figure": {
+  "hat": "none",
+  "hairstyle": "short",
+  "outfit": "tunic",
+  "facial": "goatee",
+  "face": "long"
+ },
+ "palette": {
+  "primary": "#7a8b4f",
+  "secondary": "#6a4a32",
+  "accent": "#c9a15b"
+ }
+}

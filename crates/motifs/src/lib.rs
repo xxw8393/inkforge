@@ -25,10 +25,11 @@ pub enum Shape {
 
 mod assets;
 mod def;
+pub mod tether;
 pub mod trace;
 pub use def::{
-    check_params, class_name, color_value, default_palette, file_stem, find, is_builtin, lint, unknown_transform_slots, xform_shape, library, check_spec, flatten, has_overlays, height_of, load_dir, mentioned, normalize_d, parse_spec_card, spec_report, register, resolve, restore_user, split_label,
-    unit_parts, user_def,
+    check_params, class_name, color_value, default_palette, file_stem, find, is_builtin, lint, unknown_transform_slots, xform_shape, library, check_spec, flatten, has_overlays, height_of, posed_height, is_riggable, is_rigged, rig_point, facing_dir, grip_pose_for, has_data_pose, action_names, load_dir, mentioned, normalize_d, parse_spec_card, spec_report, register, resolve, restore_user, split_label,
+    unit_parts, user_def, ports_of, spec_path_misses, is_grip_pose, grip_pose, has_pose, with_params, is_hand, grip_anchor, tether_anchor, carried,
     Class, Delta, Facing, Fit, MotifDef, Params, PartDef, Pivot, Resolved, Spec, SpecRow, Summary, Xform,
 };
 
@@ -152,6 +153,16 @@ pub fn palette(label: &str) -> Palette {
 /// 语义实例是否为等比 Contain 缩放（供 Hard Gates 畸变检测与渲染共用）。
 pub fn is_contain_label(label: &str) -> bool { resolve(label).is_some_and(|r| r.fit == Fit::Contain) }
 
+/// 模板单位坐标 → 实例锚框上的世界坐标（与绘制同一套 contain / stretch 映射）。
+pub fn map_unit(label: &str, f: &Frame, u: f64, v: f64) -> (f64, f64) {
+    let contain = is_contain_label(label);
+    let (sx, sy) = (f.w(), f.h());
+    let s = if contain { sx.min(sy) } else { 1.0 };
+    let (ox, oy) = if contain { (f.x0 + (sx - s) / 2.0, f.y0 + (sy - s)) } else { (f.x0, f.y0) };
+    let (fx, fy) = if contain { (s, s) } else { (sx, sy) };
+    (ox + u * fx, oy + v * fy)
+}
+
 /// 模板语义类别；无模板返回 None。
 pub fn class(label: &str) -> Option<Class> { resolve(label).map(|r| r.class) }
 
@@ -260,7 +271,7 @@ mod tests {
 
     #[test]
     fn builtin_templates_are_data_and_unknown_labels_are_placeholders() {
-        assert_eq!(assets::BUILTIN.len(), 26);
+        assert_eq!(assets::BUILTIN.len(), 37);
         for (file, text) in assets::BUILTIN {
             let d = MotifDef::from_json(text).unwrap_or_else(|e| panic!("{}: {}", file, e));
             assert_eq!(MotifDef::from_json(&d.to_json()).unwrap(), d, "{} 往返无损", file);

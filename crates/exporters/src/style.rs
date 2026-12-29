@@ -117,6 +117,36 @@ fn hash_jitter(id: u64, idx: usize, amp: f64) -> (f64, f64) {
     (dx, dy)
 }
 
+fn jitter_cubic(d: &str, id: u64, amp: f64) -> String {
+    let mut out = String::with_capacity(d.len());
+    let mut num = String::new();
+    let mut idx = 0usize;
+    let mut pair = 0usize;
+    let flush = |num: &mut String, out: &mut String, idx: &mut usize, pair: &mut usize| {
+        if num.is_empty() { return; }
+        if let Ok(v) = num.parse::<f64>() {
+            let (dx, dy) = hash_jitter(id, *pair, amp);
+            let j = if *idx % 2 == 0 { v + dx } else { v + dy };
+            if *idx % 2 == 1 { *pair += 1; }
+            *idx += 1;
+            out.push_str(&format!("{:.4}", j));
+        } else {
+            out.push_str(num);
+        }
+        num.clear();
+    };
+    for ch in d.chars() {
+        if ch.is_ascii_digit() || ch == '.' || ch == '-' || ch == '+' || ch == 'e' || ch == 'E' {
+            num.push(ch);
+        } else {
+            flush(&mut num, &mut out, &mut idx, &mut pair);
+            out.push(ch);
+        }
+    }
+    flush(&mut num, &mut out, &mut idx, &mut pair);
+    out
+}
+
 /// 确定性质感后处理 Pass：仅在渲染管线调用，DXF/STEP 不调用以保持几何绝对纯净。
 pub fn apply_style_postprocess(ops: &mut [DisplayOp], spec: &StyleSpec) {
     apply_style(ops, spec);
@@ -140,8 +170,31 @@ pub fn apply_style_postprocess(ops: &mut [DisplayOp], spec: &StyleSpec) {
                     p.0 += dx; p.1 += dy;
                 }
             }
+            crate::ir::IrShape::Ellipse { cx, cy, .. } => {
+                let (dx, dy) = hash_jitter(op.id, 0, spec.jitter);
+                *cx += dx; *cy += dy;
+            }
+            crate::ir::IrShape::Cubic { d, .. } => {
+                *d = jitter_cubic(d, op.id, spec.jitter);
+            }
             _ => {}
         }
+    }
+}
+
+/// 当前画风：`INKFORGE_STYLE=sketch|ink|tech|自定义名`；未设置时保持默认平涂，回放字节不变。
+pub fn current_style() -> StyleSpec {
+    match std::env::var("INKFORGE_STYLE") {
+        Ok(s) if !s.trim().is_empty() && s != "default" => StyleSpec::preset(s.trim()),
+        _ => StyleSpec::default(),
+    }
+}
+
+/// 视觉路径专用：默认画风不改指令流。
+pub fn apply_current_style(ops: &mut [DisplayOp]) {
+    let spec = current_style();
+    if spec != StyleSpec::default() {
+        apply_style_postprocess(ops, &spec);
     }
 }
 
@@ -202,5 +255,25 @@ mod tests {
         apply_style(&mut ops_custom, &custom);
         assert_eq!(ops_custom[0].paint.stroke.as_deref(), Some("#00ffcc"));
         assert!((ops_custom[0].paint.stroke_width - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn sketch_postprocess_jitters_cubic_paths_used_by_motifs() {
+        let mut op = sample_op();
+        op.shape = IrShape::Cubic { d: "M 0 0 C 10 0 20 10 30 10".into(), closed: false };
+        let before = op.shape.clone();
+        let mut ops = vec![op];
+        apply_style_postprocess(&mut ops, &StyleSpec::preset("sketch"));
+        assert_ne!(ops[0].shape, before, "模板轮廓是 cubic，jitter 必须改到路径上");
+        let IrShape::Cubic { d, .. } = &ops[0].shape else { panic!() };
+        assert!(d.starts_with("M ") && d.contains(" C "), "{}", d);
+    }
+
+    #[test]
+    fn default_style_leaves_ops_unchanged() {
+        let op = sample_op();
+        let mut ops = vec![op.clone()];
+        apply_style_postprocess(&mut ops, &StyleSpec::default());
+        assert_eq!(ops[0], op);
     }
 }

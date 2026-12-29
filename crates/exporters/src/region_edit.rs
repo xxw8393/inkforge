@@ -31,7 +31,10 @@ fn op_anchor(op: &DisplayOp) -> (f64, f64) {
             (sx / points.len() as f64, sy / points.len() as f64)
         }
         crate::ir::IrShape::Ellipse { cx, cy, .. } => (*cx, *cy),
-        crate::ir::IrShape::Cubic { .. } => (0.0, 0.0),
+        crate::ir::IrShape::Cubic { .. } => {
+            let b = op.bbox();
+            ((b.min_x + b.max_x) * 0.5, (b.min_y + b.max_y) * 0.5)
+        }
         crate::ir::IrShape::Text { x, y, .. } => (*x, *y),
     }
 }
@@ -111,5 +114,14 @@ mod tests {
         assert_eq!(diff.added, vec![3]);
         assert_eq!(diff.changed, vec![1]);
         assert_eq!(diff.unchanged, 1);
+    }
+
+    #[test]
+    fn cubic_motif_anchor_uses_path_bbox_not_origin() {
+        let mut op = mk(9, 0.0, 0.0, 1);
+        op.shape = IrShape::Cubic { d: "M 200 180 C 220 160 260 160 280 180 L 280 240 L 200 240 Z".into(), closed: true };
+        let sel = partition_by_region(&[op], BBox { min_x: 180.0, min_y: 150.0, max_x: 300.0, max_y: 260.0 });
+        assert_eq!(sel.editable_ids, vec![9], "cubic 锚点落在原点会把模板误判到区域外");
+        assert!(sel.locked_ids.is_empty());
     }
 }

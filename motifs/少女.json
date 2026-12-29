@@ -1,0 +1,23 @@
+{
+ "name": "少女",
+ "match": [
+  "少女",
+  "公主"
+ ],
+ "height": 1.6,
+ "base": "阿里巴巴",
+ "figure": {
+  "hat": "none",
+  "hairstyle": "braid",
+  "outfit": "dress",
+  "facial": "none",
+  "build": "thin",
+  "face": "oval"
+ },
+ "palette": {
+  "primary": "#c2577a",
+  "secondary": "#f3d9a4",
+  "accent": "#e0b040",
+  "skin": "#e3b48a"
+ }
+}

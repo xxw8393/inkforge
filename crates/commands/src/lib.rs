@@ -505,6 +505,7 @@ impl Executor {
                             check_finite(&p.element)?;
                             let o = doc.objects.get_mut(&id).unwrap();
                             o.element = p.element;
+                            if p.restack { o.z_order = p.z_order; }
                             if p.paint.is_some() { o.paint = p.paint; }
                             notes.push(format!("compose：{} 已存在且是同一模板，按新关系重新摆放（不新建）", p.name));
                             continue;
@@ -517,7 +518,7 @@ impl Executor {
                         doc.names.insert(p.name, id);
                     }
                     let rev = doc.revision;
-                    for (tag, json) in &spec.records {
+                    for (tag, json) in &lowered.records {
                         doc.relations.push(ink_core::RelationRecord { tag: format!("{}@{}", tag, rev), json: json.clone() });
                     }
                     notes.push(lowered.note);
@@ -619,6 +620,7 @@ impl Executor {
                             if !bad.is_empty() { return Err(ContractError::Parse(format!("override_slot：{}", bad.join("；")))); }
                             notes.push(format!("override_slot：对象 {} 槽位微调写进口令 → {}", id, next));
                             *label = next;
+                            compose::follow_grips(doc, *id);
                         }
                         ObjectAction::SetPaint { paint } => {
                             doc.objects.get_mut(id).unwrap().paint = paint.clone();
@@ -1471,5 +1473,284 @@ mod tests {
         let e = ex.apply(&mut d, &bad).unwrap_err().to_string();
         assert!(e.contains("wing") && e.contains("head"), "{}", e);
         assert!(motifs::user_def("测试错槽驴").is_none(), "失败批次回滚注册表");
+    }
+
+    #[test]
+    fn compose_concentric_and_snap_use_the_geometric_solver_and_ports() {
+        let mut d = Document::new();
+        let ex = Executor { actor: "model".into() };
+        apply_json(&ex, &mut d, "c", r#"[{"op":"compose","parts":[
+            {"name":"外","shape":"ellipse","w":80,"h":80,"hint":[100,100,180,180]},
+            {"name":"内","shape":"ellipse","w":30,"h":30,"hint":[140,90,170,120]}],
+            "relations":[{"rel":"concentric","a":"内","b":"外"}]}]"#).unwrap();
+        let c = |n: &str| {
+            let b = compose::visual_bbox(&d.objects[&id_of(&d, n)].element);
+            ((b.min_x + b.max_x) / 2.0, (b.min_y + b.max_y) / 2.0)
+        };
+        let (ax, ay) = c("外");
+        let (bx, by) = c("内");
+        assert!((ax - bx).hypot(ay - by) < 0.5, "同心：({ax},{ay}) vs ({bx},{by})");
+
+        apply_json(&ex, &mut d, "s", r#"[{"op":"compose","parts":[
+            {"name":"法兰","shape":"motif","label":"法兰盘","w":120,"h":120,"hint":[300,200,420,320]},
+            {"name":"螺栓","shape":"motif","label":"六角螺栓","h":48,"hint":[10,10,34,58]}],
+            "relations":[{"rel":"snap","a":"法兰","a_port":"bolt_0","b":"螺栓","b_port":"shank"}]}]"#).unwrap();
+        let pa = compose::port_world(&d, "法兰", "bolt_0").expect("法兰应有 bolt_0 端口");
+        let pb = compose::port_world(&d, "螺栓", "shank").expect("螺栓应有 shank 端口");
+        assert!((pa.0 - pb.0).hypot(pa.1 - pb.1) < 0.8, "端口重合：{:?} vs {:?}", pa, pb);
+    }
+
+    fn hand_point(d: &Document, n: &str, slot: &str) -> (f64, f64) {
+        let Element::SemanticInstance { label, bbox, .. } = &d.objects[&id_of(d, n)].element else { panic!() };
+        let f = motifs::Frame { x0: bbox.min_x, y0: bbox.min_y, x1: bbox.max_x, y1: bbox.max_y };
+        let parts: Vec<motifs::Part> = motifs::motif(label, &f).into_iter().filter(|p| p.slot.as_deref() == Some(slot)).collect();
+        assert!(!parts.is_empty(), "{} 没有 {}", label, slot);
+        let b = motifs::to_segments(&parts).iter().flat_map(|(a, b)| [*a, *b])
+            .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]);
+        ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0)
+    }
+    fn draw_pos(d: &Document, n: &str) -> usize {
+        let id = id_of(d, n);
+        d.visible_objects(ink_core::RenderPurpose::Delivery).iter().position(|o| o.id == id).unwrap()
+    }
+
+    #[test]
+    fn compose_lead_turns_both_sides_and_keeps_the_rein_within_reach() {
+        for (side, rel) in [(1.0, r#"{"rel":"right_of","a":"驴","b":"人","min_gap":120}"#),
+                            (-1.0, r#"{"rel":"right_of","a":"人","b":"驴","min_gap":120}"#)] {
+            let mut d = Document::new();
+            let ex = Executor { actor: "model".into() };
+            // 模型原本把驴朝向写反、又拉开间距，且先声明人后声明驴
+            let wrong = if side > 0.0 { "right" } else { "left" };
+            apply_json(&ex, &mut d, "c", &format!(r#"[{{"op":"viewport","bbox":[0,0,960,640]}},
+                {{"op":"compose","parts":[
+                 {{"name":"人","shape":"motif","label":"阿里巴巴(pose=walk)","h":185}},
+                 {{"name":"驴","shape":"motif","label":"毛驴(facing={wrong},pose=walk)"}}],
+                 "relations":[{{"rel":"true_scale","items":["人","驴"]}},{rel},{{"rel":"lead","a":"人","b":"驴"}},
+                   {{"rel":"set","a":"人","prop":"bottom","value":500}}]}}]"#)).unwrap();
+            let vb = |d: &Document, n: &str| compose::visual_bbox(&d.objects[&id_of(d, n)].element);
+            let (me, it) = (vb(&d, "人"), vb(&d, "驴"));
+            let (h, r) = (hand_point(&d, "人", "hand_r"), hand_point(&d, "驴", "rein_ring"));
+            assert!((h.0 - (me.min_x + me.max_x) / 2.0) * side > 0.3 * me.width(), "伸手朝向驴：{:?} {:?}", h, me);
+            assert!(((it.min_x + it.max_x) / 2.0 - r.0) * side > 0.0, "驴头朝向人：{:?} {:?}", r, it);
+            let span = (r.0 - h.0) * side;
+            assert!(span > 0.0 && span < 0.4 * me.height(), "缰绳够得着：{}", span);
+            assert!(near(me.max_y, it.max_y), "站在同一地面");
+            assert!(draw_pos(&d, "人") > draw_pos(&d, "驴"), "牵的人在前");
+            let Element::SemanticInstance { label, .. } = &d.objects[&id_of(&d, "人")].element else { panic!() };
+            assert!(label.contains("walk") && label.contains("lead"), "{}", label);
+
+            apply_json(&ex, &mut d, "r", &format!(r#"[{{"op":"relayout","parts":["人","驴"],"relations":[
+                {{"rel":"set","a":"人","prop":"left","value":{}}}]}}]"#, me.min_x + 40.0)).unwrap();
+            assert!(near(vb(&d, "驴").min_x - it.min_x, 40.0) || ((hand_point(&d, "驴", "rein_ring").0 - hand_point(&d, "人", "hand_r").0) * side - span).abs() < 1e-1,
+                "重排时缰绳约束仍在");
+            let far = format!(r#"[{{"op":"object","id":{},"action":"transform","dx":{}}}]"#, id_of(&d, "驴"), 200.0 * side);
+            assert!(matches!(apply_json(&ex, &mut d, "f", &far), Err(ContractError::RelationBroken(_))), "不能把驴拖出缰绳范围");
+        }
+    }
+
+    #[test]
+    fn compose_lead_honours_explicit_front_and_rejects_handless_holder() {
+        let mut d = Document::new();
+        let ex = Executor { actor: "model".into() };
+        apply_json(&ex, &mut d, "c", r#"[{"op":"compose","parts":[
+            {"name":"人","shape":"motif","label":"阿里巴巴","h":185},{"name":"驴","shape":"motif","label":"毛驴","h":170}],
+            "relations":[{"rel":"lead","a":"人","b":"驴"},{"rel":"front","a":"驴","b":"人"}]}]"#).unwrap();
+        assert!(draw_pos(&d, "驴") > draw_pos(&d, "人"));
+        let e = apply_json(&ex, &mut d, "x", r#"[{"op":"compose","parts":[{"name":"箱","shape":"motif","label":"宝箱"}],
+            "relations":[{"rel":"lead","a":"箱","b":"驴"}]}]"#).unwrap_err().to_string();
+        assert!(e.contains("没有手"), "{}", e);
+    }
+
+    #[test]
+    fn compose_hold_attaches_the_prop_to_the_hand() {
+        let mut d = Document::new();
+        let ex = Executor { actor: "model".into() };
+        apply_json(&ex, &mut d, "c", r#"[{"op":"viewport","bbox":[0,0,960,640]},{"op":"compose","parts":[
+            {"name":"人","shape":"motif","label":"阿里巴巴","h":300},
+            {"name":"杖","shape":"rect","w":6,"h":240,"hint":[50,50,60,300]}],
+            "relations":[{"rel":"hold","a":"人","b":"杖","at":[0.5,0.6]},{"rel":"set","a":"人","prop":"cx","value":400}]}]"#).unwrap();
+        let check = |d: &Document| {
+            let h = hand_point(d, "人", "hand_r");
+            let b = compose::visual_bbox(&d.objects[&id_of(d, "杖")].element);
+            assert!(near((b.min_x + b.max_x) / 2.0, h.0) && near(b.min_y + 0.6 * b.height(), h.1), "{:?} {:?}", b, h);
+        };
+        check(&d);
+        apply_json(&ex, &mut d, "r", r#"[{"op":"relayout","parts":["人","杖"],"relations":[{"rel":"set","a":"人","prop":"cx","value":500}]}]"#).unwrap();
+        check(&d);
+    }
+
+    fn render_ops(d: &Document) -> Vec<exporters::ir::DisplayOp> {
+        exporters::ir::build_display_list(d, exporters::Theme::Delivery, ink_core::RenderPurpose::Delivery, false)
+    }
+    /// 各遮挡物在绘制流里最后出现的位置：(目标末笔, 缰绳, 拳心)
+    fn stack(d: &Document) -> (usize, Option<usize>, usize) {
+        let ops = render_ops(d);
+        let (me, it) = (id_of(d, "人"), id_of(d, "物"));
+        let (x, y) = hand_point(d, "人", "hand_r");
+        let target = ops.iter().rposition(|o| o.id == it).unwrap();
+        let rein = ops.iter().rposition(|o| o.label == "缰绳");
+        let fist = ops.iter().position(|o| o.id == me && matches!(o.shape, exporters::ir::IrShape::Ellipse { cx, cy, .. }
+            if (cx - x).hypot(cy - y) < 1.0)).unwrap();
+        (target, rein, fist)
+    }
+
+    #[test]
+    fn rein_is_drawn_between_anchors_and_tucked_under_the_fist() {
+        let scene = |rel: &str, occ: &str| {
+            let mut d = Document::new();
+            let ex = Executor { actor: "model".into() };
+            apply_json(&ex, &mut d, "c", &format!(r#"[{{"op":"compose","parts":[
+                {{"name":"人","shape":"motif","label":"阿里巴巴","h":200}},{{"name":"物","shape":"motif","label":"毛驴","h":180}}],
+                "relations":[{{"rel":"{rel}","a":"人","b":"物"{occ}}}]}}]"#)).unwrap();
+            d
+        };
+        let mut d = scene("lead", "");
+        let ends = |d: &Document| {
+            let ops = render_ops(d);
+            let exporters::ir::IrShape::Cubic { d: path, .. } = &ops.iter().rfind(|o| o.label == "缰绳").expect("应画出缰绳").shape else { panic!() };
+            let n: Vec<f64> = path.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+            let (r, h) = (hand_point(d, "物", "rein_ring"), hand_point(d, "人", "hand_r"));
+            assert!((n[0] - r.0).hypot(n[1] - r.1) < 0.5 && (n[6] - h.0).hypot(n[7] - h.1) < 0.5, "{}", path);
+        };
+        ends(&d);
+        let (t, r, f) = stack(&d);
+        assert!(t < r.unwrap() && r.unwrap() < f, "驴 < 缰绳 < 拳：{:?}", (t, r, f));
+        assert_eq!(id_of(&d, "物"), 2);
+        apply_json(&Executor { actor: "model".into() }, &mut d, "m", &format!(r#"[{{"op":"object","id":{},"action":"transform","dx":10}}]"#, 2)).unwrap();
+        ends(&d);
+        let (t, r, f) = stack(&scene("lead", r#","occlusion":"grip""#));
+        assert!(t < r.unwrap() && r.unwrap() < f);
+
+        let (t, r, f) = stack(&scene("hold", ""));
+        assert!(r.is_none() && t < f, "物夹在身体与拳之间");
+        let (t, _, f) = stack(&scene("hold", r#","occlusion":"front""#));
+        assert!(f < t, "front：物盖住手");
+        let (t, _, f) = stack(&scene("hold", r#","occlusion":"behind""#));
+        assert!(t < f);
+        apply_json(&Executor { actor: "model".into() }, &mut d, "x", r#"[{"op":"relation","action":"delete","part":"物"}]"#).unwrap();
+        assert!(stack(&d).1.is_none(), "解除关系后缰绳消失");
+    }
+}
+
+#[cfg(test)]
+mod act_tests {
+    use super::*;
+    use exporters::ir::DisplayOp;
+
+    fn run(d: &mut Document, cmds: &str) -> BatchReport {
+        let b = Batch::from_json(&format!(r#"{{"request_id":"r{}","revision":{},"commands":[{}]}}"#, d.revision, d.revision, cmds)).unwrap();
+        Executor { actor: "t".into() }.apply(d, &b).unwrap_or_else(|e| panic!("{}\n{}", e, cmds))
+    }
+    fn scene(parts: &[(&str, &str)], rels: &str) -> Document {
+        let mut d = Document::new();
+        let ps: Vec<String> = parts.iter().enumerate().map(|(i, (n, l))| format!(r#"{{"name":"{}","shape":"motif","label":"{}","hint":[{},300,{},500]}}"#, n, l, 200 + i * 250, 300 + i * 250)).collect();
+        run(&mut d, &format!(r#"{{"op":"viewport","bbox":[0,0,1200,800]}},{{"op":"compose","parts":[{}],"relations":[{}]}}"#, ps.join(","), rels));
+        d
+    }
+    fn label(d: &Document, n: &str) -> String {
+        let Element::SemanticInstance { label, .. } = &d.objects[&d.object_by_name(n).unwrap()].element else { panic!() };
+        label.clone()
+    }
+    fn vb(d: &Document, n: &str) -> ink_core::BBox { compose::visual_bbox(&d.objects[&d.object_by_name(n).unwrap()].element) }
+    fn ops(d: &Document) -> Vec<DisplayOp> { exporters::ir::build_display_list(d, exporters::Theme::Delivery, ink_core::RenderPurpose::Delivery, false) }
+    fn pair(rel: &str, b: &str) -> Document { scene(&[("甲", "阿里巴巴"), ("乙", b)], &format!(r#"{{"rel":"{}","a":"甲","b":"乙"}},{{"rel":"set","a":"乙","prop":"cx","value":600}}"#, rel)) }
+    fn cx(b: ink_core::BBox) -> f64 { (b.min_x + b.max_x) / 2.0 }
+
+    #[test]
+    fn second_hand_poses_and_props_follow_tweaks() {
+        let mut d = scene(&[("甲", "阿里巴巴"), ("剑", "长剑"), ("灯", "油灯")], r#"{"rel":"hold","a":"甲","b":"剑"},{"rel":"hold","a":"甲","b":"灯"}"#);
+        let check = |d: &Document| {
+            let t = motifs::tether::tethers(d);
+            assert_eq!(t.len(), 2);
+            for x in &t {
+                let n = if x.target == d.object_by_name("剑").unwrap() { "剑" } else { "灯" };
+                let g = compose::port_world(d, n, "grip").unwrap();
+                assert!((g.0 - x.from.0).hypot(g.1 - x.from.1) < 0.5, "{} 握点在手里", n);
+            }
+            t
+        };
+        let t = check(&d);
+        let body = vb(&d, "甲");
+        assert!(t.iter().all(|x| x.from.1 < body.min_y + 0.6 * body.height()), "第二只手也抬起：{}", label(&d, "甲"));
+        assert!(vb(&d, "灯").height() < 0.3 * body.height(), "道具按真实大小");
+        let id = d.object_by_name("甲").unwrap();
+        run(&mut d, &format!(r#"{{"op":"object","id":{},"action":"override_slot","slot":"arm_r","patch":{{"rotate":-30}}}}"#, id));
+        let t2 = check(&d);
+        assert!((t2[0].from.0 - t[0].from.0).hypot(t2[0].from.1 - t[0].from.1) > 5.0);
+    }
+
+    #[test]
+    fn people_hold_hands_even_when_posed_by_derivation() {
+        motifs::register(motifs::MotifDef::from_json(r#"{"name":"测试向导","base":"阿里巴巴","transform":{"arm_r+hand_r":{"rotate":-70}}}"#).unwrap()).unwrap();
+        let d = scene(&[("甲", "阿里巴巴"), ("乙", "测试向导(身高=1.3)")], r#"{"rel":"lead","a":"甲","b":"乙"}"#);
+        let t = &motifs::tether::tethers(&d)[0];
+        assert!((t.from.0 - t.to.0).hypot(t.from.1 - t.to.1) < 0.5 && t.rein_segments().is_empty());
+        assert!((vb(&d, "甲").max_y - vb(&d, "乙").max_y).abs() < 0.1);
+        assert!(label(&d, "乙").contains("reach"));
+        for side in ["left", "right"] {
+            let d = scene(&[("甲", "测试向导"), ("乙", "毛驴")], &format!(r#"{{"rel":"lead","a":"甲","b":"乙","side":"{}"}}"#, side));
+            let t = &motifs::tether::tethers(&d)[0];
+            let s = if side == "left" { -1.0 } else { 1.0 };
+            assert!((t.from.0 - cx(vb(&d, "甲"))) * s > 0.0 && (t.to.0 - t.from.0) * s > 0.0, "{}", label(&d, "甲"));
+        }
+    }
+
+    #[test]
+    fn riding_straddles_the_mount() {
+        let mut d = scene(&[("甲", "阿里巴巴"), ("乙", "毛驴")], r#"{"rel":"ride","a":"甲","b":"乙"},{"rel":"on","a":"甲","b":"乙"}"#);
+        let (a, b) = (vb(&d, "甲"), vb(&d, "乙"));
+        assert!(a.min_y < b.min_y && a.max_y > b.min_y + 0.3 * b.height() && a.max_y < b.max_y);
+        let o = ops(&d);
+        let (ia, ib) = (d.object_by_name("甲").unwrap(), d.object_by_name("乙").unwrap());
+        let mid = o.iter().position(|x| x.id == ib).unwrap();
+        assert!(o.iter().position(|x| x.id == ia).unwrap() < mid && o.iter().rposition(|x| x.id == ia).unwrap() > mid, "一腿在前一腿在后");
+        assert!(o.iter().any(|x| x.label == "缰绳"));
+        run(&mut d, r#"{"op":"relayout","parts":["甲","乙"],"relations":[{"rel":"set","a":"乙","prop":"cx","value":700}]}"#);
+        assert!((cx(vb(&d, "甲")) - a.min_x - (cx(vb(&d, "乙")) - b.min_x) - (cx(a) - a.min_x) + (cx(b) - b.min_x)).abs() < 0.5);
+    }
+
+    #[test]
+    fn sitting_leaning_and_entering() {
+        let d = pair("sit_on", "木凳");
+        let (a, b) = (vb(&d, "甲"), vb(&d, "乙"));
+        assert!(label(&d, "甲").contains("sit") && a.min_y < b.min_y && a.max_y >= b.min_y && cx(b) > a.min_x && cx(b) < a.max_x);
+        let d = pair("sit", "岩石");
+        assert!(label(&d, "甲").contains("sit"));
+        let d = pair("lean_on", "树(height=2.5)");
+        let (a, b) = (vb(&d, "甲"), vb(&d, "乙"));
+        assert!(label(&d, "甲").contains("lean") && a.min_x < b.max_x && b.min_x < a.max_x && (a.max_y - b.max_y).abs() < 0.1);
+        let d = pair("in", "船");
+        let (a, b) = (vb(&d, "甲"), vb(&d, "乙"));
+        assert!(a.min_x > b.min_x && a.max_x < b.max_x && a.min_y < b.min_y && a.max_y > b.min_y && a.max_y <= b.max_y + 0.1);
+        let o = ops(&d);
+        assert_eq!(o.last().unwrap().id, d.object_by_name("乙").unwrap(), "船舷挡住下身");
+        let d = pair("in", "山洞");
+        let (a, b) = (vb(&d, "甲"), vb(&d, "乙"));
+        assert!(a.min_x >= b.min_x && a.max_x <= b.max_x && a.min_y > b.min_y && a.max_y <= b.max_y + 0.1);
+    }
+
+    #[test]
+    fn social_relations_pose_both_sides() {
+        for (rel, pa, pb) in [("face", "view=side", ""), ("look_at", "three_quarter", ""), ("point_at", "point", ""), ("hug", "hug", "hug"),
+                              ("chase", "run", "run"), ("confront", "fight", "fight"), ("give", "reach", "reach")] {
+            for side in ["left", "right"] {
+                let d = scene(&[("甲", "阿里巴巴"), ("乙", "大盗")], &format!(r#"{{"rel":"{}","a":"甲","b":"乙","side":"{}"}}"#, rel, side));
+                let s = if side == "left" { -1.0 } else { 1.0 };
+                let (a, b) = (label(&d, "甲"), label(&d, "乙"));
+                assert!(a.contains(pa) && b.contains(pb), "{} {}", a, b);
+                assert_eq!(motifs::facing_dir(&a), s, "{}", a);
+                if !pb.is_empty() { assert_eq!(motifs::facing_dir(&b), if rel == "chase" { s } else { -s }, "{}", b); }
+                if rel == "hug" { let (x, y) = (vb(&d, "甲"), vb(&d, "乙")); assert!((cx(x) - cx(y)).abs() < 0.8 * x.width()); }
+                assert!((cx(vb(&d, "乙")) - cx(vb(&d, "甲"))) * s > 0.0, "{} {} {:?} {:?}", a, b, vb(&d, "甲"), vb(&d, "乙"));
+            }
+        }
+        let d = scene(&[("甲", "阿里巴巴"), ("乙", "大盗"), ("袋", "钱袋")], r#"{"rel":"give","a":"甲","b":"乙","item":"袋"}"#);
+        let t = motifs::tether::tethers(&d);
+        assert!(t.len() == 2 && t.iter().all(|x| x.target == d.object_by_name("袋").unwrap() && (x.from.0 - x.to.0).hypot(x.from.1 - x.to.1) < 0.5));
+        let j = ink_core::json::parse(&exporters::scene_json(&d)).unwrap();
+        let rs = j.get("relations").and_then(|r| r.arr()).expect("scene.json 存关系");
+        assert!(rs.iter().any(|r| r.get("rel").and_then(|x| x.get("rel")).and_then(|x| x.str()) == Some("give")));
+        assert!(exporters::scene_json(&d).contains("pose=reach"));
     }
 }

@@ -1,0 +1,21 @@
+{
+ "name": "游侠",
+ "match": [
+  "游侠",
+  "旅人"
+ ],
+ "height": 1.8,
+ "base": "阿里巴巴",
+ "figure": {
+  "hat": "hood",
+  "outfit": "vest",
+  "facial": "none",
+  "build": "thin",
+  "face": "long"
+ },
+ "palette": {
+  "primary": "#3f6b5c",
+  "secondary": "#c8b48f",
+  "accent": "#7a4a2a"
+ }
+}

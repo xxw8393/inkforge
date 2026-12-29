@@ -3,6 +3,10 @@
 //! 来源按优先级：文档或模型现场定义（`define_motif`）与用户库目录 > 内置 `assets/*.json`。
 //! 派生模板用 `base` + `replace` / `add` / `remove` 只改某些槽位；姿态是同结构的增量。
 
+#[path = "rig.rs"]
+mod rig;
+pub use rig::action_names;
+
 use crate::{Ink, Palette, Part, Shape, Style};
 use ink_core::json::{parse, quote, J};
 use std::collections::HashMap;
@@ -86,6 +90,12 @@ pub struct MotifDef {
     pub spec: Option<Spec>,
     /// 本模板自己画的填充部件若没有明暗叠层，解析时自动补暗部与高光
     pub auto_shade: bool,
+    /// 装配端口（单位坐标）：`name, [x, y], angle_deg`，供 compose `snap` 对齐
+    pub ports: Vec<(String, [f64; 2], f64)>,
+    /// 人物默认的骨架参数（表情、发型、服装、体型……）
+    pub figure: Vec<(String, String)>,
+    /// 是否按人体骨架驱动；None 时按槽位自动判断
+    pub rig: Option<bool>,
 }
 
 /// 解析后的完整模板（已合并 base 链）。
@@ -100,6 +110,9 @@ pub struct Resolved {
     pub poses: Vec<(String, Delta)>,
     pub joints: Vec<(String, [f64; 2])>,
     pub height: Option<f64>,
+    pub ports: Vec<(String, [f64; 2], f64)>,
+    pub figure: Vec<(String, String)>,
+    pub rig: Option<bool>,
 }
 
 /// 规格卡单点核对结果：`dev` = 关键点到槽位轮廓的最近距离（单位坐标），槽位不存在时为 None。
@@ -133,11 +146,21 @@ pub struct Params {
     pub slots: Vec<(String, Xform)>,
     /// 解析时无法识别的键值，供执行器回报
     pub unknown: Vec<String>,
+    /// 齿轮齿数
+    pub teeth: Option<u32>,
+    /// 法兰孔数
+    pub holes: Option<u32>,
+    /// 孔径（单位直径）
+    pub bore: Option<f64>,
+    /// 螺栓规格，如 M12
+    pub grade: Option<String>,
+    /// 人物骨架参数
+    pub figure: Vec<(String, String)>,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Params { facing: None, pose: None, detail: 2, rotate: 0.0, scale: 1.0, mirror: false, sx: 1.0, sy: 1.0, height: None, hide: Vec::new(), colors: Vec::new(), slots: Vec::new(), unknown: Vec::new() }
+        Params { facing: None, pose: None, detail: 2, rotate: 0.0, scale: 1.0, mirror: false, sx: 1.0, sy: 1.0, height: None, hide: Vec::new(), colors: Vec::new(), slots: Vec::new(), unknown: Vec::new(), teeth: None, holes: None, bore: None, grade: None, figure: Vec::new() }
     }
 }
 
@@ -177,7 +200,12 @@ pub fn split_label(label: &str) -> (&str, Params) {
         let num = || v.parse::<f64>().ok().filter(|n| n.is_finite());
         let ok = match k {
             "facing" | "朝向" => { p.facing = match v { "left" | "左" => Some(Facing::Left), "right" | "右" => Some(Facing::Right), _ => None }; p.facing.is_some() }
-            "pose" | "姿态" if !v.is_empty() => { p.pose = Some(v.to_string()); true }
+            "pose" | "姿态" if !v.is_empty() => {
+                p.pose = Some(if !v.is_ascii() && slot_set(v).iter().any(|n| rig::action_alias(n) != *n) {
+                    slot_set(v).into_iter().map(rig::action_alias).collect::<Vec<_>>().join("+")
+                } else { v.to_string() });
+                true
+            }
             "detail" | "细节" => { p.detail = v.parse::<u8>().unwrap_or(2).min(2); true }
             "rotate" | "旋转" => num().map(|n| p.rotate = n.clamp(-360.0, 360.0)).is_some(),
             "scale" | "缩放" => num().map(|n| p.scale = n.clamp(0.1, 5.0)).is_some(),
@@ -186,6 +214,11 @@ pub fn split_label(label: &str) -> (&str, Params) {
             "sy" | "高矮" => num().map(|n| p.sy = n.clamp(0.2, 5.0)).is_some(),
             "height" | "身高" | "高度" => num().filter(|n| *n > 0.0).map(|n| p.height = Some(n.min(10000.0))).is_some(),
             "hide" | "隐藏" | "去掉" if !v.is_empty() => { p.hide.extend(slot_set(v).into_iter().map(String::from)); true }
+            "齿数" | "teeth" => v.parse::<u32>().ok().filter(|n| (6..=48).contains(n)).map(|n| p.teeth = Some(n)).is_some(),
+            "孔数" | "holes" => v.parse::<u32>().ok().filter(|n| (3..=24).contains(n)).map(|n| p.holes = Some(n)).is_some(),
+            "孔径" | "bore" => num().filter(|n| *n > 0.0).map(|n| p.bore = Some(n.clamp(0.04, 0.8))).is_some(),
+            "规格" | "grade" if !v.is_empty() => { p.grade = Some(v.to_string()); true }
+            _ if rig::param(k, v).is_some() => { rig::merge(&mut p.figure, &[rig::param(k, v).unwrap()]); true }
             _ => match (role_key(k), k.split_once('.')) {
                 (Some(role), _) => match color_value(v) {
                     Some(c) => { p.colors.retain(|(r, _)| r != role); p.colors.push((role.to_string(), c)); true }
@@ -498,7 +531,35 @@ impl MotifDef {
         };
         let spec = match j.get("spec") { None => None, Some(v) => Some(spec_of(v)?) };
         let auto_shade = j.get("auto_shade").and_then(|v| v.bool()).unwrap_or(false);
-        Ok(MotifDef { name, keywords, base, fit, class, faces, palette, parts, delta, poses, joints, height, spec, auto_shade })
+        let mut ports = Vec::new();
+        if let Some(ps) = j.get("ports") {
+            if let Some(obj) = ps.obj() {
+                for (k, v) in obj {
+                    let a = v.arr().ok_or_else(|| format!("ports.{} 须为 [x,y] 或 [x,y,angle]", k))?;
+                    if a.len() < 2 || a.len() > 3 { return Err(format!("ports.{} 须为 [x,y] 或 [x,y,angle]", k)); }
+                    let x = a[0].num().ok_or_else(|| format!("ports.{} x 须为数字", k))?;
+                    let y = a[1].num().ok_or_else(|| format!("ports.{} y 须为数字", k))?;
+                    let ang = if a.len() == 3 { a[2].num().ok_or_else(|| format!("ports.{} angle 须为数字", k))? } else { 0.0 };
+                    if !x.is_finite() || !y.is_finite() || !ang.is_finite() { return Err(format!("ports.{} 坐标无效", k)); }
+                    ports.push((k.clone(), [x, y], ang));
+                }
+            } else {
+                return Err("ports 须为对象：{\"端口名\":[x,y,angle?]}".into());
+            }
+        }
+        let mut figure = Vec::new();
+        if let Some(fig) = j.get("figure") {
+            for (k, v) in fig.obj().ok_or("figure 须为对象")? {
+                let v = v.str().map(String::from).unwrap_or_else(|| v.dump());
+                let kv = rig::param(k, &v).ok_or_else(|| format!("figure.{} = {} 无效（可用 {}）", k, v, rig::vocab()))?;
+                rig::merge(&mut figure, &[kv]);
+            }
+        }
+        let rig = match j.get("rig").and_then(|v| v.str()) {
+            None => None, Some("human") => Some(true), Some("none") => Some(false),
+            Some(o) => return Err(format!("未知 rig {}（human/none）", o)),
+        };
+        Ok(MotifDef { name, keywords, base, fit, class, faces, palette, parts, delta, poses, joints, height, spec, auto_shade, ports, figure, rig })
     }
 
     pub fn to_json(&self) -> String {
@@ -527,6 +588,14 @@ impl MotifDef {
         if !self.joints.is_empty() {
             o.push(format!("\"joints\":{{{}}}", self.joints.iter().map(|(k, p)| format!("{}:{}", quote(k), ptj(p))).collect::<Vec<_>>().join(",")));
         }
+        if !self.ports.is_empty() {
+            o.push(format!("\"ports\":{{{}}}", self.ports.iter().map(|(k, p, a)| {
+                if a.abs() < 1e-9 { format!("{}:[{},{}]", quote(k), f(p[0]), f(p[1])) }
+                else { format!("{}:[{},{},{}]", quote(k), f(p[0]), f(p[1]), f(*a)) }
+            }).collect::<Vec<_>>().join(",")));
+        }
+        if let Some(r) = self.rig { o.push(format!("\"rig\":\"{}\"", if r { "human" } else { "none" })); }
+        if !self.figure.is_empty() { o.push(format!("\"figure\":{{{}}}", self.figure.iter().map(|(k, v)| format!("{}:{}", quote(k), quote(v))).collect::<Vec<_>>().join(","))); }
         if !self.parts.is_empty() { o.push(format!("\"parts\":{}", parts_json(&self.parts, "\n  "))); }
         delta_json(&self.delta, &mut o);
         if !self.poses.is_empty() {
@@ -882,13 +951,151 @@ pub fn flatten(name: &str) -> Option<MotifDef> {
     Some(MotifDef {
         name: r.name.clone(), keywords: d.keywords.clone(), base: None, fit: Some(r.fit), class: Some(r.class), faces: Some(r.faces),
         palette, parts: r.parts.clone(), delta: Delta::default(), poses: r.poses.clone(), joints: r.joints.clone(),
-        height: r.height, spec: None, auto_shade: false,
+        height: r.height, spec: None, auto_shade: false, ports: r.ports.clone(), figure: r.figure.clone(), rig: r.rig,
     })
 }
+
+fn metric_size(grade: &str) -> Option<f64> {
+    let t = grade.trim().trim_start_matches(['M', 'm']);
+    t.parse::<f64>().ok().filter(|n| n.is_finite() && *n > 0.0)
+}
+
+fn map_x(s: &Shape, k: f64) -> Shape {
+    let m = |p: [f64; 2]| [0.5 + (p[0] - 0.5) * k, p[1]];
+    match s {
+        Shape::Line(a, b) => Shape::Line(m(*a), m(*b)),
+        Shape::Poly(v) => Shape::Poly(v.iter().copied().map(m).collect()),
+        Shape::Polygon(v) => Shape::Polygon(v.iter().copied().map(m).collect()),
+        Shape::Ellipse { cx, cy, rx, ry, rot } => Shape::Ellipse { cx: 0.5 + (cx - 0.5) * k, cy: *cy, rx: rx * k, ry: *ry, rot: *rot },
+        Shape::Cubic { d, closed } => Shape::Cubic { d: crate::scale_cubic(d, 0.5 * (1.0 - k), 0.0, k, 1.0), closed: *closed },
+    }
+}
+
+fn gear_poly(teeth: u32) -> Vec<[f64; 2]> {
+    let n = teeth as usize;
+    let (cx, cy, ro, ri) = (0.5, 0.5, 0.46, 0.36);
+    let tau = std::f64::consts::TAU;
+    let mut v = Vec::with_capacity(n * 4);
+    for i in 0..n {
+        let a = -std::f64::consts::FRAC_PI_2 + i as f64 * tau / n as f64;
+        let da = tau / n as f64;
+        let pt = |r: f64, ang: f64| [cx + r * ang.cos(), cy + r * ang.sin()];
+        v.push(pt(ri, a));
+        v.push(pt(ro, a + da * 0.25));
+        v.push(pt(ro, a + da * 0.55));
+        v.push(pt(ri, a + da * 0.80));
+    }
+    v
+}
+
+fn apply_cad(name: &str, p: &Params, parts: &mut Vec<PartDef>) {
+    match name {
+        "齿轮" => {
+            if let Some(n) = p.teeth {
+                for q in parts.iter_mut() {
+                    if q.part.slot.as_deref() == Some("teeth") { q.part.shape = Shape::Polygon(gear_poly(n)); }
+                }
+            }
+            if let Some(d) = p.bore {
+                for q in parts.iter_mut() {
+                    if q.part.slot.as_deref() == Some("bore") {
+                        if let Shape::Ellipse { rx, ry, .. } = &mut q.part.shape { *rx = d / 2.0; *ry = d / 2.0; }
+                    }
+                }
+            }
+        }
+        "法兰盘" => {
+            if let Some(n) = p.holes {
+                parts.retain(|q| !matches!(q.part.shape, Shape::Ellipse { rx, ry, .. } if rx < 0.08 && ry < 0.08));
+                let r = 0.32;
+                for i in 0..n {
+                    let a = i as f64 * std::f64::consts::TAU / n as f64;
+                    parts.push(PartDef {
+                        part: Part { shape: Shape::Ellipse { cx: 0.5 + r * a.cos(), cy: 0.5 + r * a.sin(), rx: 0.045, ry: 0.045, rot: 0.0 }, style: Style::Outline, slot: None },
+                        detail: 0, before: None, of: None,
+                    });
+                }
+            }
+            if let Some(d) = p.bore {
+                for q in parts.iter_mut() {
+                    if q.part.slot.as_deref() == Some("bore") {
+                        if let Shape::Ellipse { rx, ry, .. } = &mut q.part.shape { *rx = d / 2.0; *ry = d / 2.0; }
+                    }
+                }
+            }
+        }
+        "六角螺栓" => {
+            if let Some(k) = p.grade.as_deref().and_then(metric_size).map(|m| (m / 8.0).clamp(0.5, 2.0)) {
+                for q in parts.iter_mut() { q.part.shape = map_x(&q.part.shape, k); }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn cad_ports(name: &str, p: &Params, mut ports: Vec<(String, [f64; 2], f64)>) -> Vec<(String, [f64; 2], f64)> {
+    if name == "法兰盘" {
+        if let Some(n) = p.holes {
+            ports.retain(|(k, _, _)| !k.starts_with("bolt_"));
+            let r = 0.32;
+            for i in 0..n {
+                let a = i as f64 * std::f64::consts::TAU / n as f64;
+                ports.push((format!("bolt_{}", i), [0.5 + r * a.cos(), 0.5 + r * a.sin()], 0.0));
+            }
+        }
+    }
+    if name == "六角螺栓" {
+        if let Some(k) = p.grade.as_deref().and_then(metric_size).map(|m| (m / 8.0).clamp(0.5, 2.0)) {
+            for (_, pt, _) in ports.iter_mut() { pt[0] = 0.5 + (pt[0] - 0.5) * k; }
+        }
+    }
+    ports
+}
+
+/// 模板装配端口（单位坐标）；无模板或未声明时为空。CAD 参数会改孔数与端口位置。
+pub fn ports_of(label: &str) -> Vec<(String, [f64; 2], f64)> {
+    let Some(r) = resolve(label) else { return Vec::new() };
+    let p = split_label(label).1;
+    let mut ports = cad_ports(&r.name, &p, r.ports.clone());
+    // 手持道具的握点跟随实例变换；CAD 装配端口保持原约定
+    let flips = matches!((r.faces, p.facing), (Facing::Right, Some(Facing::Left)) | (Facing::Left, Some(Facing::Right))) != p.mirror;
+    if ports.iter().any(|e| e.0 == "grip") && (flips || p.scale != 1.0 || p.rotate != 0.0 || p.sx != 1.0 || p.sy != 1.0 || !p.slots.is_empty()) {
+        let marks: Vec<(String, [f64; 2])> = ports.iter().map(|e| (e.0.clone(), e.1)).collect();
+        let moved: Vec<[f64; 2]> = stage(&r, &p, marks).1.into_iter().map(|e| e.1).collect();
+        for (e, m) in ports.iter_mut().zip(moved) { e.1 = m; if flips { e.2 = 180.0 - e.2; } }
+    }
+    ports
+}
+
+pub fn is_riggable(label: &str) -> bool { resolve(label).is_some_and(|r| rig::human(&r)) }
+
+fn figure_of(r: &Resolved, p: &Params) -> (Vec<(String, String)>, bool) {
+    if (r.figure.is_empty() && p.figure.is_empty() && p.pose.is_none()) || !rig::human(r) { return (Vec::new(), false); }
+    let mut kv = r.figure.clone();
+    rig::merge(&mut kv, &p.figure);
+    let on = rig::rebuilds(r, &kv, &slot_set(p.pose.as_deref().unwrap_or("")));
+    (kv, on)
+}
+
+pub fn is_rigged(label: &str) -> bool { resolve(label).is_some_and(|r| figure_of(&r, &split_label(label).1).1) }
+
 
 /// 实例的标称高度（米）：label 参数 `身高=` 优先，其次模板（含 base 链）的 height。
 pub fn height_of(label: &str) -> Option<f64> {
     split_label(label).1.height.or_else(|| resolve(label).and_then(|r| r.height))
+}
+
+/// 当前姿态下画出内容的真实高度：骨架动作按站立时的同一比例换算（坐下变矮）。
+pub fn posed_height(label: &str) -> Option<f64> {
+    let h = height_of(label)?;
+    let Some(r) = resolve(label) else { return Some(h) };
+    let p = split_label(label).1;
+    if !figure_of(&r, &p).1 { return Some(h); }
+    let span = |ps: Vec<Part>| crate::to_segments(&ps).iter().flat_map(|(a, b)| [a.1, b.1])
+        .fold((f64::MAX, f64::MIN), |m, y| (m.0.min(y), m.1.max(y)));
+    let (now, rest) = (span(unit_parts(label)?.1), span(r.parts.iter().filter(|q| q.detail <= p.detail).map(|q| q.part.clone()).collect()));
+    let rest = (rest.1 - rest.0) * p.scale * p.sy;
+    Some(if rest > 0.0 { h * (now.1 - now.0) / rest } else { h })
 }
 
 /// 继承来的姿态按 base 坐标画（如毛驴 walk 换上的腿）；派生层的 transform 也要作用到这些替换 / 新增部件上，
@@ -920,8 +1127,11 @@ fn resolve_depth(label: &str, depth: usize) -> Option<Resolved> {
         None => Resolved {
             name: d.name.clone(), fit: Fit::Stretch, class: Class::Prop, faces: Facing::Front,
             palette: default_palette(), parts: Vec::new(), poses: Vec::new(), joints: Vec::new(), height: None,
+            ports: Vec::new(), figure: Vec::new(), rig: None,
         },
     };
+    rig::merge(&mut r.figure, &d.figure);
+    if d.rig.is_some() { r.rig = d.rig; }
     if d.height.is_some() { r.height = d.height; }
     r.name = d.name.clone();
     if let Some(f) = d.fit { r.fit = f; }
@@ -931,6 +1141,22 @@ fn resolve_depth(label: &str, depth: usize) -> Option<Resolved> {
     for (k, p) in &d.joints {
         match r.joints.iter_mut().find(|(n, _)| n == k) { Some(j) => j.1 = *p, None => r.joints.push((k.clone(), *p)) }
     }
+    for (k, p, a) in &d.ports {
+        match r.ports.iter_mut().find(|(n, _, _)| n == k) {
+            Some(slot) => { slot.1 = *p; slot.2 = *a; }
+            None => r.ports.push((k.clone(), *p, *a)),
+        }
+    }
+    // 派生层把手臂转开（指路人）或换了头形时，按 base 坐标画的握持 / 笼头不再贴合，放弃继承
+    r.poses.retain(|(name, pose)| {
+        let own: Vec<&str> = pose.replace.iter().map(|(k, _)| k.as_str()).collect();
+        if is_grip_pose(name) {
+            !own.iter().any(|k| d.delta.remove.iter().any(|x| x == k))
+                && !d.delta.transform.iter().any(|(key, x)| (key.trim() == "*" || slot_set(key).iter().any(|k| own.contains(k))) && (x.rotate != 0.0 || x.mirror))
+        } else if name == "bridle" && d.base.is_some() {
+            !d.delta.remove.iter().any(|x| x == "head") && !d.delta.replace.iter().any(|(k, _)| k == "head")
+        } else { true }
+    });
     if !d.delta.transform.is_empty() {
         let (base, j0) = (r.parts.clone(), r.joints.clone());
         for (_, pose) in r.poses.iter_mut() { follow_transform(pose, &d.delta.transform, &base, &j0); }
@@ -962,19 +1188,217 @@ fn mirror_x(s: Shape) -> Shape {
     }
 }
 
+/// 握持姿态：`hold` 持物、`lead` 牵绳。手势有方向，叠加时最后应用。
+pub fn is_grip_pose(name: &str) -> bool { matches!(name, "hold" | "lead") }
+
+/// 实例上生效的握持姿态。
+pub fn grip_pose(label: &str) -> Option<String> {
+    let pose = split_label(label).1.pose?;
+    if !slot_set(&pose).into_iter().any(is_grip_pose) { return None; }
+    let r = resolve(label)?;
+    slot_set(&pose).into_iter().rev().find(|n| is_grip_pose(n) && knows(&r, n)).map(String::from)
+}
+
+fn knows(r: &Resolved, name: &str) -> bool { r.poses.iter().any(|(k, _)| k == name) || (rig::is_action(name) && rig::human(r)) }
+
+pub fn has_pose(label: &str, name: &str) -> bool { resolve(label).is_some_and(|r| knows(&r, name)) }
+
+/// 模板数据里自带的姿态（不含通用骨架动作）。
+pub fn has_data_pose(label: &str, name: &str) -> bool { resolve(label).is_some_and(|r| r.poses.iter().any(|(k, _)| k == name)) }
+
+/// 某只手自己的握持姿态名。
+pub fn grip_pose_for(label: &str, hand: &str, pose: &str) -> Option<String> {
+    let r = resolve(label)?;
+    let name = if hand == "hand_l" && rig::human(&r) { format!("{}_l", pose) } else { pose.to_string() };
+    knows(&r, &name).then_some(name)
+}
+
+/// 改写 label 里的部分实例参数，其余原样保留；`facing` / `pose` 的中文别名一并替换。
+pub fn with_params(label: &str, kv: &[(&str, String)]) -> String {
+    let (base, _) = split_label(label);
+    let inner = label.find(['(', '（']).map(|i| {
+        label[i..].trim_start_matches(['(', '（']).trim_end().trim_end_matches([')', '）'])
+    }).unwrap_or("");
+    let canon = |k: &str| match k { "朝向" => "facing".to_string(), "姿态" => "pose".to_string(), "隐藏" | "去掉" => "hide".to_string(), "hair" => k.to_string(), o => rig::key(o).unwrap_or(o).to_string() };
+    let mut out: Vec<String> = inner.split([',', '，', ';']).map(str::trim).filter(|e| !e.is_empty())
+        .filter(|e| { let k = canon(e.split(['=', ':', '：']).next().unwrap_or("").trim()); !kv.iter().any(|(n, _)| canon(n) == k) })
+        .map(String::from).collect();
+    out.extend(kv.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("{}={}", k, v)));
+    if out.is_empty() { base.to_string() } else { format!("{}({})", base, out.join(", ")) }
+}
+
+pub fn is_hand(slot: &str) -> bool { slot == "hand" || slot.starts_with("hand_") }
+
+fn mid(b: [f64; 4]) -> [f64; 2] { [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0] }
+fn mid_of(parts: &[PartDef], slot: &str) -> Option<[f64; 2]> {
+    bbox_of(parts.iter().filter(|p| p.part.slot.as_deref() == Some(slot)).map(|p| &p.part)).map(mid)
+}
+
+/// 握持姿态里主事的那只手：姿态换掉的手，否则离身体中线较远的一只。
+fn grip_slot(r: &Resolved) -> Option<String> {
+    let has = |s: &str| r.parts.iter().any(|p| p.part.slot.as_deref() == Some(s));
+    for (name, d) in &r.poses {
+        if !is_grip_pose(name) { continue; }
+        if let Some(h) = d.replace.iter().map(|(k, _)| k.as_str()).chain(d.transform.iter().flat_map(|(k, _)| slot_set(k)))
+            .find(|k| is_hand(k) && has(k)) { return Some(h.to_string()); }
+    }
+    let c = mid(bbox_of(r.parts.iter().filter(|p| !p.part.style.is_cast_shadow()).map(|p| &p.part))?)[0];
+    ["hand_r", "hand_l", "hand"].into_iter().filter_map(|s| mid_of(&r.parts, s).map(|m| (s, (m[0] - c).abs())))
+        .fold(None, |best: Option<(&str, f64)>, x| match best { Some(b) if b.1 + 0.01 >= x.1 => Some(b), _ => Some(x) })
+        .map(|(s, _)| s.to_string())
+}
+
+const BODY: [&str; 12] = ["robe", "sash", "body", "head", "beard", "mustache", "turban", "hair", "neck", "cape", "cloak", "belt"];
+
+/// 手里原本拿着的槽位：非身体部位且碰到手。
+fn carried_in(r: &Resolved, hb: [f64; 4]) -> Vec<String> {
+    let mut carried: Vec<String> = Vec::new();
+    for q in &r.parts {
+        let Some(s) = q.part.slot.as_deref() else { continue };
+        if q.of.is_some() || BODY.contains(&s) || ["arm", "hand", "foot", "leg", "head"].iter().any(|p| s.starts_with(p))
+            || carried.iter().any(|c| c == s) { continue; }
+        let hit = crate::to_segments(std::slice::from_ref(&q.part)).iter().any(|(a, b)| (0..=8).any(|i| {
+            let t = i as f64 / 8.0;
+            let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            x >= hb[0] && x <= hb[2] && y >= hb[1] && y <= hb[3]
+        })) || (matches!(q.part.style, Style::Fill { .. }) && is_inside_part(&q.part, mid(hb)));
+        if hit { carried.push(s.to_string()); }
+    }
+    carried
+}
+
+/// 实例某只手自带的持物槽位（刀、矛）。
+pub fn carried(label: &str, hand: &str) -> Vec<String> {
+    let Some(r) = resolve(label) else { return Vec::new() };
+    let hidden = split_label(label).1.hide;
+    bbox_of(r.parts.iter().filter(|p| p.part.slot.as_deref() == Some(hand)).map(|p| &p.part))
+        .map(|hb| carried_in(&r, hb).into_iter().filter(|s| !hidden.contains(s)).collect()).unwrap_or_default()
+}
+
+/// 应用一个姿态。握持姿态额外处理：手里原有的东西（刀、矛、杖）跟着手走，五官朝伸手一侧偏转。
+fn apply_pose(r: &Resolved, name: &str, d: &Delta, parts: &mut Vec<PartDef>, joints: &mut [(String, [f64; 2])]) {
+    let hand = if is_grip_pose(name) { grip_slot(r) } else if name.ends_with("_l") && is_grip_pose(&name[..name.len() - 2]) && !r.poses.iter().any(|(k, _)| k == name) { Some("hand_l".to_string()) } else { None };
+    let rest = hand.as_deref().and_then(|h| bbox_of(r.parts.iter().filter(|p| p.part.slot.as_deref() == Some(h)).map(|p| &p.part)).map(|b| (h, b)));
+    let Some((hand, hb)) = rest else { return apply_delta(parts, d, joints) };
+    let carried: Vec<String> = carried_in(r, hb).into_iter().filter(|s| !d.replace.iter().any(|(k, _)| k == s)).collect();
+    let before = mid_of(parts, hand).unwrap_or(mid(hb));
+    apply_delta(parts, d, joints);
+    let Some(now) = mid_of(parts, hand) else { return };
+    let ground = bbox_of(r.parts.iter().filter(|p| !p.part.style.is_cast_shadow()).map(|p| &p.part)).map(|b| b[3]).unwrap_or(1.0);
+    for s in carried {
+        let Some(b) = bbox_of(parts.iter().filter(|p| p.belongs(&[s.as_str()])).map(|p| &p.part)) else { continue };
+        // 拄地的长杆仍拄在地上
+        let dy = if b[3] > ground - 0.05 && b[3] - b[1] > 0.5 { 0.0 } else { now[1] - before[1] };
+        apply_xform(parts, &s, &Xform { dx: now[0] - before[0], dy, ..Default::default() }, joints);
+    }
+    if r.faces == Facing::Front {
+        let Some(face) = bbox_of(parts.iter().filter(|p| p.part.slot.as_deref() == Some("head")).map(|p| &p.part)) else { return };
+        let w = face[2] - face[0];
+        let x = Xform { dx: if now[0] >= mid(face)[0] { 0.09 * w } else { -0.09 * w }, ..Default::default() };
+        for q in parts.iter_mut() {
+            let slot = q.part.slot.as_deref();
+            let feature = match slot {
+                Some("mustache") | Some("beard") => true,
+                None if q.of.as_deref() == Some("head") => {
+                    let b = unit_bbox(&q.part.shape);
+                    !matches!(q.part.style, Style::Fill { ink, .. } if OVERLAY.contains(&ink))
+                        && b[0] > face[0] + 0.1 * w && b[2] < face[2] - 0.1 * w && b[1] > face[1]
+                }
+                _ => false,
+            };
+            if feature { q.part.shape = xform_shape(&q.part.shape, &x, [0.0, 0.0]); }
+        }
+    }
+}
+
+fn is_inside_part(p: &Part, at: [f64; 2]) -> bool {
+    let poly = contour_pts(std::slice::from_ref(p));
+    poly.len() >= 3 && inside(&poly, at)
+}
+
 /// 归一化部件（未映射到锚框）：姿态 → 槽位微调 → 整体缩放 / 旋转 → 细节过滤 → 朝向镜像。
 pub fn unit_parts(label: &str) -> Option<(Arc<Resolved>, Vec<Part>)> {
     let r = resolve(label)?;
     let (_, p) = split_label(label);
+    let out = staged(label, &r, &p).0;
+    Some((r, out))
+}
+
+/// 骨架关节在实例上的位置（单位坐标）：seat / saddle / back / chest / lap / shoulder / grip_l / grip_r 等。
+pub fn rig_point(label: &str, name: &str) -> Option<[f64; 2]> {
+    let r = resolve(label)?;
+    let (_, p) = split_label(label);
+    if !figure_of(&r, &p).1 { return None; }
+    joint(&staged(label, &r, &p).1, name)
+}
+
+/// 实例朝向：1 右，-1 左，0 正面。
+pub fn facing_dir(label: &str) -> f64 {
+    let Some(r) = resolve(label) else { return 0.0 };
+    match staged(label, &r, &split_label(label).1).2 { Facing::Right => 1.0, Facing::Left => -1.0, Facing::Front => 0.0 }
+}
+
+type Staged = (Vec<Part>, Vec<(String, [f64; 2])>, Facing);
+
+/// 骨架与人群生成较贵，同一实例在构图和绘制里会被反复取用，按 label 缓存。
+fn staged(label: &str, r: &Arc<Resolved>, p: &Params) -> Staged {
+    if !figure_of(r, p).1 { return stage(r, p, Vec::new()); }
+    static C: OnceLock<std::sync::Mutex<HashMap<String, (Arc<Resolved>, Staged)>>> = OnceLock::new();
+    let cache = C.get_or_init(Default::default);
+    if let Some((o, s)) = cache.lock().unwrap().get(label) { if Arc::ptr_eq(o, r) { return s.clone(); } }
+    let s = stage(r, p, Vec::new());
+    let mut c = cache.lock().unwrap();
+    if c.len() > 256 { c.clear(); }
+    c.insert(label.to_string(), (r.clone(), s.clone()));
+    s
+}
+
+const MARK: &str = "@@mark:";
+
+fn stage(r: &Arc<Resolved>, p: &Params, mut marks: Vec<(String, [f64; 2])>) -> Staged {
     let mut parts = r.parts.clone();
+    apply_cad(&r.name, p, &mut parts);
     let mut joints = r.joints.clone();
-    if let Some(pose) = &p.pose {
-        for name in slot_set(pose) {
-            if let Some((_, d)) = r.poses.iter().find(|(n, _)| n == name) { apply_delta(&mut parts, d, &mut joints); }
+    let mut faces = r.faces;
+    let (kv, rigged) = figure_of(r, p);
+    if rigged {
+        let b = rig::build(r, &kv, &slot_set(p.pose.as_deref().unwrap_or("")));
+        parts = b.parts;
+        joints = b.joints.clone();
+        marks = b.joints;
+        faces = if b.turned { Facing::Right } else { Facing::Front };
+    } else if let Some(pose) = &p.pose {
+        // 笼头先戴上再随头部转；握持姿态最后定形，不被走路摆臂带偏
+        let mut names = slot_set(pose);
+        names.sort_by_key(|n| if *n == "bridle" { 0 } else if is_grip_pose(n) { 2 } else { 1 });
+        for name in names {
+            if let Some((_, d)) = r.poses.iter().find(|(n, _)| n == name) {
+                apply_pose(&r, name, d, &mut parts, &mut joints);
+                if r.faces == Facing::Front && is_grip_pose(name) {
+                    let x = grip_slot(&r).and_then(|h| mid_of(&parts, &h)).map(|m| m[0]).unwrap_or(1.0);
+                    faces = if x >= 0.5 { Facing::Right } else { Facing::Left };
+                }
+            } else if let Some(d) = rig::offhand(r, name) {
+                apply_pose(r, name, &d, &mut parts, &mut joints);
+                if faces == Facing::Front { faces = Facing::Left; }
+            }
         }
     }
+    if !rigged && !kv.is_empty() { rig::touch_up(r, &kv, &mut parts); }
     for h in &p.hide { parts.retain(|q| !q.belongs(&[h.as_str()])); }
-    for (k, x) in &p.slots { apply_xform(&mut parts, k, x, &mut joints); }
+    // 握着东西时转动手臂、骨架人物转动上段肢体，下段与手里的东西一起动
+    let gripping = !rigged && rig::human(r) && p.pose.as_deref().is_some_and(|q| slot_set(q).iter().any(|n| is_grip_pose(n) || rig::offhand(r, n).is_some()));
+    for (i, (n, m)) in marks.iter().enumerate() {
+        let of = n.strip_prefix("grip_").filter(|_| rigged).map(|s| format!("hand_{}", s));
+        parts.push(PartDef { part: Part { shape: Shape::Line(*m, *m), style: Style::Outline, slot: Some(format!("{}{}", MARK, i)) }, detail: 0, before: None, of });
+    }
+    for (k, x) in &p.slots {
+        if rigged || (gripping && matches!(k.as_str(), "arm_l" | "arm_r")) {
+            let mut x = x.clone();
+            if x.pivot.is_none() { x.pivot = joint(&joints, k).map(Pivot::At); }
+            apply_xform(&mut parts, &rig::chain(r, k), &x, &mut joints);
+        } else { apply_xform(&mut parts, k, x, &mut joints); }
+    }
     if p.scale != 1.0 || p.rotate != 0.0 || p.sx != 1.0 || p.sy != 1.0 {
         let is_shadow = |q: &PartDef| matches!(q.part.style, Style::Fill { ink: Ink::Shadow, .. });
         if let Some(b) = bbox_of(parts.iter().filter(|q| !is_shadow(q)).map(|q| &q.part)) {
@@ -997,13 +1421,56 @@ pub fn unit_parts(label: &str) -> Option<(Arc<Resolved>, Vec<Part>)> {
             }
         }
     }
-    let flip = matches!((r.faces, p.facing), (Facing::Right, Some(Facing::Left)) | (Facing::Left, Some(Facing::Right))) != p.mirror;
+    let flip = matches!((faces, p.facing), (Facing::Right, Some(Facing::Left)) | (Facing::Left, Some(Facing::Right))) != p.mirror;
+    if !marks.is_empty() {
+        let from = parts.len() - marks.len();
+        for (m, q) in marks.iter_mut().zip(parts.drain(from..)) {
+            if let Shape::Line(a, _) = q.part.shape { m.1 = if flip { [1.0 - a[0], a[1]] } else { a }; }
+        }
+    }
+    if flip { faces = match faces { Facing::Left => Facing::Right, Facing::Right => Facing::Left, f => f }; }
     let out = parts.into_iter().filter(|q| q.detail <= p.detail).map(|q| {
         let mut part = q.part;
         if flip { part.shape = mirror_x(part.shape); }
         part
     }).collect();
-    Some((r, out))
+    (out, marks, faces)
+}
+
+/// 实例上的握点（单位坐标，已含姿态与镜像）：指定的手，或握持姿态主事的那只手。
+pub fn grip_anchor(label: &str, hand: Option<&str>) -> Option<(String, [f64; 2])> {
+    let r = resolve(label)?;
+    let (parts, marks, _) = staged(label, &r, &split_label(label).1);
+    let at = |s: &str| {
+        if let (true, Some(side)) = (is_hand(s), s.strip_prefix("hand_")) {
+            if let Some(m) = joint(&marks, &format!("grip_{}", side)) { return parts.iter().any(|p| p.slot.as_deref() == Some(s)).then(|| (s.to_string(), m)); }
+        }
+        bbox_of(parts.iter().filter(|p| p.slot.as_deref() == Some(s))).map(|b| (s.to_string(), mid(b)))
+    };
+    match hand {
+        Some(h) => at(h),
+        None if !marks.is_empty() && at("hand_r").is_some() => at("hand_r"),
+        None => grip_slot(&r).and_then(|s| at(&s)).or_else(|| parts.iter().filter_map(|p| p.slot.as_deref()).filter(|s| is_hand(s)).find_map(at)),
+    }
+}
+
+/// 实例上系绳的点（单位坐标）：笼头环 > 头的前下方 > 轮廓朝前一侧的中上部。
+pub fn tether_anchor(label: &str) -> Option<[f64; 2]> {
+    let (r, parts) = unit_parts(label)?;
+    let of = |s: &str| bbox_of(parts.iter().filter(|p| p.slot.as_deref() == Some(s)));
+    for s in ["rein_ring", "bridle", "collar"] { if let Some(b) = of(s) { return Some(mid(b)); } }
+    let all = bbox_of(parts.iter().filter(|p| !p.style.is_cast_shadow()))?;
+    // 人牵人：系在对方手上
+    if is_rigged(label) { if let Some((_, h)) = grip_anchor(label, Some("hand_r")) { return Some(h); } }
+    if let Some(h) = grip_slot(&r).and_then(|s| of(&s)) { return Some(mid(h)); }
+    if let Some(h) = of("head") {
+        let side = if mid(h)[0] >= mid(all)[0] { 0.7 } else { 0.3 };
+        return Some([h[0] + side * (h[2] - h[0]), h[1] + 0.72 * (h[3] - h[1])]);
+    }
+    let (_, p) = split_label(label);
+    let left = (matches!((r.faces, p.facing), (Facing::Right, Some(Facing::Left)) | (Facing::Left, Some(Facing::Right))) != p.mirror) != (r.faces == Facing::Left);
+    let fx = if r.faces == Facing::Front { 0.5 } else if left { 0.3 } else { 0.7 };
+    Some([all[0] + fx * (all[2] - all[0]), all[1] + 0.45 * (all[3] - all[1])])
 }
 
 /// 模板自身（含姿态）的 transform 引用了不存在的槽位时返回说明，空串表示都有效。
@@ -1024,17 +1491,38 @@ pub fn check_params(label: &str) -> Vec<String> {
     let (_, p) = split_label(label);
     let mut out = Vec::new();
     if !p.unknown.is_empty() {
-        out.push(format!("「{}」无法识别的参数：{}（可用 facing pose detail rotate scale sx sy mirror 身高 hide 颜色角色=#hex 槽位.rotate/scale/sx/sy/dx/dy/mirror）", r.name, p.unknown.join("、")));
+        out.push(format!("「{}」无法识别的参数：{}（可用 facing pose detail rotate scale sx sy mirror 身高 hide 颜色角色=#hex 槽位.rotate/scale/sx/sy/dx/dy/mirror 齿数 孔数 孔径 规格）", r.name, p.unknown.join("、")));
     }
+    if p.teeth.is_some() || p.holes.is_some() || p.bore.is_some() || p.grade.is_some() {
+        let ok = match r.name.as_str() {
+            "齿轮" => p.holes.is_none() && p.grade.is_none(),
+            "法兰盘" => p.teeth.is_none() && p.grade.is_none(),
+            "六角螺栓" => p.teeth.is_none() && p.holes.is_none() && p.bore.is_none(),
+            _ => false,
+        };
+        if !ok {
+            out.push(format!("「{}」不接受这些工程参数（齿轮：齿数/孔径；法兰盘：孔数/孔径；六角螺栓：规格）", r.name));
+        }
+    }
+    let human = rig::human(&r);
+    if human && p.unknown.iter().any(|u| rig::key(u.split(['=', ':', '：']).next().unwrap_or("").trim()).is_some()) {
+        out.push(format!("人物参数可用：{}", rig::vocab()));
+    }
+    if !human && !p.figure.is_empty() {
+        out.push(format!("「{}」不是人形，不接受 {}（自定义人物可在模板里写 \"rig\":\"human\"）", r.name, p.figure.iter().map(|e| e.0.as_str()).collect::<Vec<_>>().join("、")));
+    }
+    let rigged = human && figure_of(&r, &p).1;
     if let Some(pose) = &p.pose {
-        let bad: Vec<&str> = slot_set(pose).into_iter().filter(|n| !r.poses.iter().any(|(k, _)| k == n)).collect();
+        let bad: Vec<&str> = slot_set(pose).into_iter().filter(|n| !knows(&r, n)).collect();
         if !bad.is_empty() {
-            out.push(format!("「{}」没有姿态 {}（可用：{}）", r.name, bad.join("、"), r.poses.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join("、")));
+            let mut have: Vec<&str> = r.poses.iter().map(|(k, _)| k.as_str()).collect();
+            if human { for a in rig::action_names() { if !have.contains(&a) { have.push(a); } } }
+            out.push(format!("「{}」没有姿态 {}（可用：{}）", r.name, bad.join("、"), have.join("、")));
         }
     }
     let slots: Vec<&str> = r.parts.iter().filter_map(|q| q.part.slot.as_deref().or(q.of.as_deref())).collect();
     let bad: Vec<&str> = p.slots.iter().flat_map(|(k, _)| slot_set(k)).chain(p.hide.iter().map(|s| s.as_str()))
-        .filter(|s| *s != "*" && !slots.contains(s)).collect();
+        .filter(|s| *s != "*" && !slots.contains(s) && !(rigged && rig::is_slot(s))).collect();
     if !bad.is_empty() {
         let mut uniq: Vec<&str> = Vec::new();
         for s in &slots { if !uniq.contains(s) { uniq.push(s); } }
@@ -1112,11 +1600,14 @@ pub fn lint(label: &str) -> Vec<String> {
     }
     if let Some(rows) = find(&r.name).and_then(|d| d.spec.clone()).and_then(|sp| check_spec(&r.name, &sp).map(|rows| (sp.tol, rows))) {
         if let Some(w) = spec_misses(&r.name, rows.0, &rows.1) { out.push(w); }
+        else if let Some(sp) = find(&r.name).and_then(|d| d.spec.clone()) {
+            if let Some(w) = spec_path_misses(&r.name, &sp) { out.push(w); }
+        }
     }
     // 每个姿态也要结构完整（如缩放过的头在低头姿态里脱离脖子）
     for (name, d) in &r.poses {
         let (mut parts, mut joints) = (r.parts.clone(), r.joints.clone());
-        apply_delta(&mut parts, d, &mut joints);
+        apply_pose(&r, name, d, &mut parts, &mut joints);
         out.extend(lint_parts(&r, &parts, name));
     }
     out
@@ -1240,6 +1731,84 @@ pub fn spec_report(name: &str, tol: f64, rows: &[SpecRow]) -> String {
         None => format!("{}.{} 槽位不存在 ✗", r.slot, r.name),
     }).collect();
     format!("「{}」规格卡 {}/{} 点命中（容差 {}，最大偏差 {:.3}）：{}", name, hit, rows.len(), fmt_num(tol), max, each.join("；"))
+}
+
+/// 关键点都落在轮廓上之后，再查沿轮廓的顺序，以及相邻关键点之间是否鼓出两端的包围盒。
+pub fn spec_path_misses(name: &str, spec: &Spec) -> Option<String> {
+    let d = find(name)?;
+    let parts = drawn_parts(&d)?;
+    let mut notes = Vec::new();
+    let mut by_slot: Vec<(String, Vec<([f64; 2], String)>)> = Vec::new();
+    for (slot, n, at) in &spec.points {
+        match by_slot.iter_mut().find(|(s, _)| s == slot) {
+            Some((_, v)) => v.push((*at, n.clone())),
+            None => by_slot.push((slot.clone(), vec![(*at, n.clone())])),
+        }
+    }
+    for (slot, pts) in by_slot {
+        if pts.len() < 2 { continue; }
+        let own: Vec<Part> = parts.iter().filter(|q| q.of.is_none() && q.part.slot.as_deref() == Some(slot.as_str())).map(|q| q.part.clone()).collect();
+        let poly = contour_pts(&own);
+        if poly.len() < 3 { continue; }
+        let closed = own.iter().any(|p| matches!(&p.shape, Shape::Polygon(_) | Shape::Ellipse { .. } | Shape::Cubic { closed: true, .. }));
+        let idxs: Vec<usize> = pts.iter().map(|(at, _)| nearest_idx(&poly, *at)).collect();
+        if !contour_ordered(&idxs, poly.len(), closed) {
+            notes.push(format!("{}.{} 关键点沿轮廓的顺序与规格卡不一致（规格顺序：{}）", slot, pts[0].1, pts.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join("→")));
+            continue;
+        }
+        let lim = (spec.tol * 2.0).max(0.04);
+        for i in 0..pts.len() - 1 {
+            let (a, b) = (pts[i].0, pts[i + 1].0);
+            let bulge = span_overshoot(&poly, idxs[i], idxs[i + 1], closed, a, b);
+            if bulge > lim {
+                notes.push(format!("{}.{}→{} 之间轮廓鼓出 {:.3}（容差 {:.3}）", slot, pts[i].1, pts[i + 1].1, bulge, lim));
+            }
+        }
+    }
+    if notes.is_empty() { None } else { Some(format!("「{}」规格卡未命中：{}", name, notes.join("；"))) }
+}
+
+fn contour_pts(parts: &[Part]) -> Vec<[f64; 2]> {
+    let segs = crate::to_segments(parts);
+    let mut pts = Vec::new();
+    for (a, b) in segs {
+        if pts.is_empty() { pts.push([a.0, a.1]); }
+        pts.push([b.0, b.1]);
+    }
+    if pts.len() >= 2 && pts[0] == *pts.last().unwrap() { pts.pop(); }
+    pts
+}
+
+fn nearest_idx(poly: &[[f64; 2]], p: [f64; 2]) -> usize {
+    poly.iter().enumerate().min_by(|(_, a), (_, b)| {
+        let da = (a[0] - p[0]).hypot(a[1] - p[1]);
+        let db = (b[0] - p[0]).hypot(b[1] - p[1]);
+        da.total_cmp(&db)
+    }).map(|(i, _)| i).unwrap_or(0)
+}
+
+fn contour_ordered(idxs: &[usize], _n: usize, closed: bool) -> bool {
+    if idxs.windows(2).any(|w| w[0] == w[1]) { return false; }
+    let wraps = idxs.windows(2).filter(|w| w[1] < w[0]).count();
+    if closed { wraps <= 1 } else { wraps == 0 }
+}
+
+fn span_overshoot(poly: &[[f64; 2]], ia: usize, ib: usize, closed: bool, a: [f64; 2], b: [f64; 2]) -> f64 {
+    let n = poly.len();
+    if n == 0 { return 0.0; }
+    let mut k = ia;
+    let mut worst: f64 = 0.0;
+    let minx = a[0].min(b[0]); let maxx = a[0].max(b[0]);
+    let miny = a[1].min(b[1]); let maxy = a[1].max(b[1]);
+    for _ in 0..=n {
+        let p = poly[k];
+        worst = worst.max((minx - p[0]).max(0.0)).max((p[0] - maxx).max(0.0))
+            .max((miny - p[1]).max(0.0)).max((p[1] - maxy).max(0.0));
+        if k == ib { break; }
+        k = if closed { (k + 1) % n } else { (k + 1).min(n - 1) };
+        if !closed && k == n - 1 && ib != n - 1 && k != ib { break; }
+    }
+    worst
 }
 
 fn spec_misses(name: &str, tol: f64, rows: &[SpecRow]) -> Option<String> {
@@ -1667,6 +2236,46 @@ mod tests {
         let w = lint("测试矮峰驼");
         assert!(w.len() == 1 && w[0].contains("规格卡未命中 3/4") && w[0].contains("body.峰1顶 应过 (0.37,0.18) 实偏 0.09")
             && w[0].contains("槽位 hump 不存在") && !w[0].contains("body.臀"), "{:?}", w);
+
+        // 关键点都在轮廓上，但顺序反了：旧核对会放行
+        let rev = r##"{"name":"测试逆序驼","base":"毛驴","remove":["saddle","mane"],
+            "replace":{"body":[{"through":[[0.18,0.47,"臀"],[0.56,0.20,"峰2顶"],[0.46,0.33,"鞍凹"],[0.37,0.18,"峰1顶"],[0.76,0.42],[0.70,0.66],[0.25,0.65]]}]},
+            "spec":{"tol":0.03,"points":{"body":[[0.37,0.18,"峰1顶"],[0.46,0.33,"鞍凹"],[0.56,0.20,"峰2顶"]]}}}"##;
+        register(MotifDef::from_json(rev).unwrap()).unwrap();
+        let wr = lint("测试逆序驼");
+        assert!(wr.iter().any(|n| n.contains("顺序")), "{:?}", wr);
+
+        // 关键点命中，但峰与鞍凹之间鼓出轮廓
+        let bulge = r##"{"name":"测试鼓包驼","base":"毛驴","remove":["saddle","mane"],
+            "replace":{"body":[{"through":[[0.18,0.47],[0.37,0.18,"峰1顶"],[0.41,0.04],[0.46,0.33,"鞍凹"],[0.56,0.20],[0.76,0.42],[0.70,0.66],[0.25,0.65]]}]},
+            "spec":{"tol":0.03,"points":{"body":[[0.37,0.18,"峰1顶"],[0.46,0.33,"鞍凹"],[0.56,0.20,"峰2顶"]]}}}"##;
+        register(MotifDef::from_json(bulge).unwrap()).unwrap();
+        let wb = lint("测试鼓包驼");
+        assert!(wb.iter().any(|n| n.contains("鼓出") || n.contains("之间")), "{:?}", wb);
+    }
+
+    #[test]
+    fn cad_motifs_rebuild_from_label_params_and_keep_default_icon() {
+        let d_teeth = unit_parts("齿轮").unwrap().1;
+        let d16 = unit_parts("齿轮(齿数=16)").unwrap().1;
+        let teeth_n = |parts: &[Part]| parts.iter().find(|p| p.slot.as_deref() == Some("teeth")).map(|p| match &p.shape {
+            Shape::Polygon(v) => v.len(),
+            _ => 0,
+        }).unwrap_or(0);
+        assert_eq!(teeth_n(&d_teeth), 32, "无参数时保持现有齿廓图标");
+        assert!(teeth_n(&d16) > teeth_n(&d_teeth), "16 齿应比固定齿廓点更多：{} vs {}", teeth_n(&d16), teeth_n(&d_teeth));
+        let holes = |label: &str| unit_parts(label).unwrap().1.iter().filter(|p| matches!(p.shape, Shape::Ellipse { rx, .. } if rx < 0.08)).count();
+        assert_eq!(holes("法兰盘"), 8);
+        assert_eq!(holes("法兰盘(孔数=6)"), 6);
+        assert_eq!(ports_of("法兰盘(孔数=6)").iter().filter(|(n, _, _)| n.starts_with("bolt_")).count(), 6);
+        let shank_w = |label: &str| unit_parts(label).unwrap().1.iter().find(|p| p.slot.as_deref() == Some("shank")).map(|p| {
+            match &p.shape {
+                Shape::Polygon(v) => v.iter().map(|q| q[0]).fold(0.0, f64::max) - v.iter().map(|q| q[0]).fold(1.0, f64::min),
+                _ => 0.0,
+            }
+        }).unwrap_or(0.0);
+        assert!(shank_w("六角螺栓(规格=M12)") > shank_w("六角螺栓"), "更大规格应加粗螺杆");
+        assert!(check_params("齿轮(齿数=16)").is_empty(), "{:?}", check_params("齿轮(齿数=16)"));
     }
 
     #[test]
@@ -1768,5 +2377,48 @@ mod tests {
         assert!(w[0].contains("bogus=1") && w[0].contains("颜色=不存在的色"));
         assert!(w[1].contains("fly") && w[1].contains("head_down"));
         assert!(w[2].contains("wing") && w[2].contains("saddle"));
+    }
+
+    #[test]
+    fn grip_poses_reach_out_toward_the_facing_side() {
+        let c = |label: &str, slot: &str| {
+            let (_, ps) = unit_parts(label).unwrap();
+            let b = slot_box(&ps, slot);
+            [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]
+        };
+        let rest = c("阿里巴巴", "hand_r");
+        for name in ["阿里巴巴", "大盗"] {
+            for pose in ["hold", "lead", "lead+walk"] {
+                let l = format!("{}(pose={})", name, pose);
+                assert!(check_params(&l).is_empty(), "{:?}", check_params(&l));
+                let h = c(&l, "hand_r");
+                assert!(h[0] > rest[0] + 0.05 && h[1] < rest[1] - 0.08, "{} 手应向外抬起：{:?}", l, h);
+                let m = c(&format!("{}(pose={},facing=left)", name, pose), "hand_r");
+                assert!((m[0] - (1.0 - h[0])).abs() < 1e-6, "{} facing=left 应伸向左边：{:?}", l, m);
+            }
+        }
+        assert!(c("阿里巴巴(pose=lead)", "hand_r")[0] > c("阿里巴巴(pose=hold)", "hand_r")[0], "牵绳比持物伸得更远");
+        assert_eq!(unit_parts("阿里巴巴(facing=left)").unwrap().1, unit_parts("阿里巴巴").unwrap().1, "普通正面人物不受 facing 影响");
+        assert!(lint("阿里巴巴").is_empty() && lint("大盗").is_empty(), "{:?} {:?}", lint("阿里巴巴"), lint("大盗"));
+    }
+
+    #[test]
+    fn carried_prop_follows_the_hand_in_grip_poses() {
+        let d = MotifDef::from_json(r#"{"name":"测试持杖人","base":"阿里巴巴",
+            "add":[{"d":"M 0.695 0.2 L 0.711 0.2 L 0.711 0.95 L 0.695 0.95 Z","slot":"staff","ink":"dark","before":"hand_r"}]}"#).unwrap();
+        register(d).unwrap();
+        let touches = |l: &str| {
+            let (_, ps) = unit_parts(l).unwrap();
+            let (h, s) = (slot_box(&ps, "hand_r"), slot_box(&ps, "staff"));
+            let (cx, cy) = ((h[0] + h[2]) / 2.0, (h[1] + h[3]) / 2.0);
+            cx > 0.75 && cx >= s[0] && cx <= s[2] && cy >= s[1] && cy <= s[3]
+        };
+        for pose in ["hold", "lead"] {
+            assert!(touches(&format!("测试持杖人(pose={})", pose)), "{} 姿态下杖应跟着手走", pose);
+        }
+        let mut flat = flatten("测试持杖人").unwrap();
+        flat.name = "测试持杖人成品".into(); flat.keywords = vec!["测试持杖人成品".into()];
+        register(flat).unwrap();
+        assert_eq!(unit_parts("测试持杖人(pose=lead)").unwrap().1, unit_parts("测试持杖人成品(pose=lead)").unwrap().1);
     }
 }

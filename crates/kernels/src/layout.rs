@@ -58,6 +58,8 @@ pub enum Relation {
     Linear { a: usize, pa: Prop, cmp: Cmp, k: f64, b: Option<(usize, Prop)>, c: f64 },
     /// a 的归一化锚点 a_at 与 b 的锚点 b_at 重合（再加 offset）
     Attach { a: usize, a_at: (f64, f64), b: usize, b_at: (f64, f64), offset: (f64, f64) },
+    /// 横向间距：b 锚点 bx 相对 a 锚点 ax 的水平距离（乘 dir）落在 [lo, hi]·a.h + c 内；lo == hi 即定距
+    Reach { a: usize, ax: f64, b: usize, bx: f64, dir: f64, lo: f64, hi: f64, c: f64 },
     /// a 完整落在 b 内，四边留 margin
     Inside { a: usize, b: usize, margin: f64 },
     /// w = ratio · h
@@ -156,6 +158,14 @@ fn lower(m: &Model, rels: &[Tagged]) -> Vec<Row> {
                 let (bx, by) = m.anchor(*b, *b_at);
                 push(&mut rows, ax.add(bx, -1.0).plus(-offset.0), false, tag);
                 push(&mut rows, ay.add(by, -1.0).plus(-offset.1), false, tag);
+            }
+            Relation::Reach { a, ax, b, bx, dir, lo, hi, c } => {
+                let span = || Lin::zero().add(m.anchor(*b, (*bx, 0.0)).0, *dir).add(m.anchor(*a, (*ax, 0.0)).0, -dir).plus(-c);
+                if lo == hi { push(&mut rows, span().add(m.prop(*a, Prop::H), -lo), false, tag); }
+                else {
+                    push(&mut rows, span().add(m.prop(*a, Prop::H), -lo), true, tag);
+                    push(&mut rows, Lin::zero().add(span(), -1.0).add(m.prop(*a, Prop::H), *hi), true, tag);
+                }
             }
             Relation::Inside { a, b, margin } => {
                 for (lo, hi) in [(Prop::X0, Prop::X1), (Prop::Y0, Prop::Y1)] {

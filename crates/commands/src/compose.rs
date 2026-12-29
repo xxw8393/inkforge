@@ -5,6 +5,11 @@ use crate::json::{self, J};
 use crate::{parse_paint, pt, ContractError};
 use ink_core::{BBox, Document, Element, Origin, Paint, RelationRecord};
 use kernels::layout::{self, Axis, Cmp, Prop, Relation, Tagged};
+use motifs::tether::Occlusion;
+
+#[path = "act.rs"]
+mod act;
+pub use act::ActSpec;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PartShape {
@@ -51,6 +56,41 @@ pub enum RelSpec {
     On { a: String, b: String },
     /// 按模板标称高度（米）统一比例尺：a.h / height(a) = b.h / height(b)
     TrueScale { items: Vec<String> },
+    /// 几何求解器关系：圆心 / 半径，在盒布局之后再投影
+    Concentric { a: String, b: String },
+    CenterDistance { a: String, b: String, dist: f64 },
+    EqualRadius { a: String, b: String },
+    Tangent { a: String, b: String },
+    CenterH { a: String, b: String },
+    CenterV { a: String, b: String },
+    Symmetric { a: String, b: String, axis: f64 },
+    /// 把 b 的端口吸附到 a 的端口
+    Snap { a: String, a_port: String, b: String, b_port: String },
+    /// a 牵着（lead）或拿着（hold）b
+    Grip(Grip),
+    /// 人物互动：骑、坐、拥抱、递物…
+    Act(ActSpec),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grip {
+    pub lead: bool,
+    pub a: String,
+    pub b: String,
+    pub hand: Option<String>,
+    /// b 上的附着点（可视盒归一化坐标）
+    pub at: Option<(f64, f64)>,
+    /// b 在 a 的哪一侧：1 右，-1 左
+    pub dir: Option<f64>,
+    pub gap: Option<f64>,
+    pub occlusion: Option<Occlusion>,
+    pub ground: bool,
+    /// 人牵人时 b 伸出的手
+    pub b_hand: Option<String>,
+    /// 哪一方按真实比例跟随另一方（"a" / "b"）
+    pub scale: Option<String>,
+    /// 由 give 关系展开的握持：姿态已由 give 定好
+    pub given: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,6 +128,8 @@ pub struct Placed {
     pub layer: String,
     pub paint: Option<Paint>,
     pub z_order: i32,
+    /// 已有对象也要更新 z_order（握持关系）
+    pub restack: bool,
     pub locked: bool,
     pub explanation: String,
 }
@@ -97,6 +139,8 @@ pub struct Lowered {
     pub note: String,
     /// 被重新声明取代的旧持久关系 tag（落地时移除）
     pub superseded: Vec<String>,
+    /// 实际持久化的关系：握持关系补全了手、左右与遮挡
+    pub records: Vec<(String, String)>,
 }
 
 // ---------- JSON → ComposeSpec ----------
@@ -126,6 +170,7 @@ fn lin(a: &str, pa: Prop, cmp: Cmp, b: Option<(&str, Prop)>, c: f64) -> RelSpec 
 
 fn rel_tag(j: &J, idx: usize) -> String {
     let kind = j.get("rel").and_then(|x| x.str()).unwrap_or("?");
+    let kind = motifs::tether::act_kind(kind).unwrap_or(kind);
     match (j.get("a").and_then(|x| x.str()), j.get("b").and_then(|x| x.str())) {
         (Some(a), Some(b)) => format!("{}({},{})#{}", kind, a, b, idx),
         (Some(a), None) => format!("{}({})#{}", kind, a, idx),
@@ -211,8 +256,44 @@ fn parse_relation(j: &J, tag: &str, out: &mut Vec<NamedRel>) -> Result<(), Contr
         }),
         "front" => add(RelSpec::Front { a: s_of(j, "a")?, b: s_of(j, "b")? }),
         "true_scale" => add(RelSpec::TrueScale { items: items_of(j)? }),
-        other => return Err(perr(format!(
-            "未知关系 {}（可用 on/left_of/right_of/above/below/align/same/ratio/set/range/attach/inside/center_in/aspect/distribute/front/true_scale）", other))),
+        "concentric" => add(RelSpec::Concentric { a: s_of(j, "a")?, b: s_of(j, "b")? }),
+        "center_distance" => add(RelSpec::CenterDistance {
+            a: s_of(j, "a")?, b: s_of(j, "b")?,
+            dist: num("dist").ok_or_else(|| perr("center_distance 缺 dist"))?,
+        }),
+        "equal_radius" => add(RelSpec::EqualRadius { a: s_of(j, "a")?, b: s_of(j, "b")? }),
+        "tangent" => add(RelSpec::Tangent { a: s_of(j, "a")?, b: s_of(j, "b")? }),
+        "center_h" => add(RelSpec::CenterH { a: s_of(j, "a")?, b: s_of(j, "b")? }),
+        "center_v" => add(RelSpec::CenterV { a: s_of(j, "a")?, b: s_of(j, "b")? }),
+        "symmetric" => add(RelSpec::Symmetric { a: s_of(j, "a")?, b: s_of(j, "b")?, axis: num("axis").unwrap_or(0.0) }),
+        "snap" => add(RelSpec::Snap {
+            a: s_of(j, "a")?, a_port: s_of(j, "a_port")?,
+            b: s_of(j, "b")?, b_port: s_of(j, "b_port")?,
+        }),
+        "lead" | "hold" => {
+            let txt = |k: &str| j.get(k).and_then(|x| x.str()).map(String::from);
+            let occlusion = match txt("occlusion") {
+                Some(o) => Some(Occlusion::parse(&o).ok_or_else(|| perr(format!("{} 未知 occlusion {}（可用 behind/grip/front）", kind, o)))?),
+                None => None,
+            };
+            let hand = txt("hand").map(|h| match h.as_str() { "left" | "左" => "hand_l".into(), "right" | "右" => "hand_r".into(), _ => h });
+            add(RelSpec::Grip(Grip {
+                lead: kind == "lead", a: s_of(j, "a")?, b: s_of(j, "b")?, hand,
+                at: if j.get("at").is_some() { Some(at_of(j, "at", (0.5, 0.5))?) } else { None },
+                dir: match txt("side").as_deref() { Some("right") => Some(1.0), Some("left") => Some(-1.0), _ => None },
+                gap: num("gap").filter(|g| g.is_finite()),
+                occlusion,
+                ground: j.get("ground").and_then(|x| x.bool()).unwrap_or(false),
+                b_hand: txt("b_hand"),
+                scale: txt("auto_scale"),
+                given: false,
+            }));
+        }
+        other => match act::parse(other, j)? {
+            Some(a) => add(RelSpec::Act(a)),
+            None => return Err(perr(format!(
+                "未知关系 {}（可用 on/left_of/right_of/above/below/align/same/ratio/set/range/attach/inside/center_in/aspect/distribute/front/lead/hold/{}/true_scale/concentric/center_distance/equal_radius/tangent/center_h/center_v/symmetric/snap）", other, motifs::tether::ACT_KINDS))),
+        },
     }
     Ok(())
 }
@@ -439,7 +520,365 @@ impl Table {
 }
 
 /// 名字 → 求解器关系；front 不属于几何关系，返回空。
+// ---------- 握持：lead（牵）/ hold（拿） ----------
+
+/// 缰绳水平跨度，以持有者身高为单位：求解时先取 PREF，冲突再放宽到区间；复核也按区间。
+const REIN_MIN: f64 = 0.06;
+const REIN_PREF: f64 = 0.24;
+const REIN_MAX: f64 = 0.6;
+
+fn anchor_frac(label: &str, p: [f64; 2]) -> (f64, f64) {
+    let c = unit_content(label);
+    ((p[0] - c[0]) / (c[2] - c[0]), (p[1] - c[1]) / (c[3] - c[1]))
+}
+
+fn kind_of(g: &Grip) -> &'static str { if g.lead { "lead" } else { "hold" } }
+
+fn grip_rels(t: &mut Table, doc: &Document, g: &Grip) -> Result<Vec<Relation>, ContractError> {
+    let kind = kind_of(g);
+    let (ai, bi) = (t.index(doc, &g.a)?, t.index(doc, &g.b)?);
+    if ai == bi { return Err(perr(format!("{}：a 和 b 不能是同一个部件", kind))); }
+    if b_is_frame(t, doc, bi) { return Err(perr(format!("{}：b={} 须是对象，不是区域或画布", kind, g.b))); }
+    let la = t.labels[ai].clone();
+    let hand = la.as_deref().and_then(|l| motifs::grip_anchor(l, g.hand.as_deref()));
+    let (Some(la), Some((_, hp))) = (la, hand) else {
+        return Err(perr(format!("{}：{} 没有手{}（a 须是有 hand_l / hand_r 槽位的人物模板）", kind, g.a,
+            g.hand.as_deref().map(|h| format!(" {}", h)).unwrap_or_default())));
+    };
+    let ha = anchor_frac(&la, hp);
+    if let Some(bh) = &g.b_hand {
+        let mut out = act::join_rels(t, ai, ha, bi, bh, g.ground)?;
+        out.extend(act::scale_rel(t, ai, bi, g.scale.as_deref()));
+        return Ok(out);
+    }
+    let ta = g.at.or_else(|| if g.lead { t.labels[bi].as_deref().and_then(|l| motifs::tether_anchor(l).map(|p| anchor_frac(l, p))) } else { None })
+        .unwrap_or((0.5, 0.5));
+    if !g.lead {
+        let mut out = vec![Relation::Attach { a: bi, a_at: ta, b: ai, b_at: ha, offset: (0.0, 0.0) }];
+        out.extend(act::scale_rel(t, ai, bi, g.scale.as_deref()));
+        return Ok(out);
+    }
+    let dir = g.dir.unwrap_or(if box_center(t.parts[bi].hint).0 >= box_center(t.parts[ai].hint).0 { 1.0 } else { -1.0 });
+    let (lo, hi, c) = match g.gap {
+        Some(gap) => (-0.05, 0.05, gap.max(0.0)),
+        None => (REIN_MIN, REIN_MAX, 0.0),
+    };
+    let mut out = vec![Relation::Reach { a: ai, ax: ha.0, b: bi, bx: ta.0, dir, lo, hi, c }];
+    if g.ground { out.push(Relation::Linear { a: bi, pa: Prop::Y1, cmp: Cmp::Eq, k: 1.0, b: Some((ai, Prop::Y1)), c: 0.0 }); }
+    Ok(out)
+}
+
+fn b_is_frame(t: &Table, doc: &Document, i: usize) -> bool {
+    t.parts[i].fixed && object_ref(doc, &t.names[i]).is_none()
+}
+
+/// 求解优先用定长缰绳，与别的关系冲突时才退回区间。
+fn prefer_rein(t: &Table, rels: &[Tagged]) -> Vec<Tagged> {
+    let mut strict = rels.to_vec();
+    let mut any = false;
+    for r in strict.iter_mut() {
+        if let Relation::Reach { lo, hi, .. } = &mut r.rel {
+            if let Some(k) = act::preferred(&r.tag, *lo, *hi) { *lo = k; *hi = k; any = true; continue; }
+            let k = if *lo == REIN_MIN { REIN_PREF } else { 0.0 };
+            *lo = k; *hi = k; any = true;
+        }
+    }
+    if any && layout::solve(&t.parts, &strict).ok() { strict } else { rels.to_vec() }
+}
+
+fn needs_prep(rels: &[NamedRel]) -> bool { rels.iter().any(|r| matches!(r.rel, RelSpec::Grip(_) | RelSpec::Act(_))) }
+fn any_act(rels: &[NamedRel]) -> bool { rels.iter().any(|r| matches!(r.rel, RelSpec::Act(_))) }
+
+/// 持有者的姿态被微调后，手里的东西跟着手走。
+pub fn follow_grips(doc: &mut Document, id: ink_core::Id) {
+    let mut parts: Vec<String> = Vec::new();
+    for th in motifs::tether::tethers(doc) {
+        if th.holder == id && !th.lead && !doc.objects[&th.target].locked {
+            if let Some((n, _)) = doc.names.iter().find(|(_, v)| **v == th.target) { parts.push(n.clone()); }
+        }
+    }
+    for a in motifs::tether::acts(doc) {
+        if (a.a == id || a.b == id) && (a.carries() || matches!(a.kind, "hug" | "give" | "lean_on")) && !doc.objects[&a.a].locked {
+            if let Some((n, _)) = doc.names.iter().find(|(_, v)| **v == a.a) { if !parts.contains(n) { parts.insert(0, n.clone()); } }
+        }
+    }
+    if parts.is_empty() { return; }
+    parts.sort(); parts.dedup();
+    let mut next = doc.clone();
+    if relayout(&mut next, &RelayoutSpec { parts, relations: Vec::new(), records: Vec::new() }).is_ok() { *doc = next; }
+}
+
+fn grips<'a>(rels: &'a [NamedRel]) -> Vec<&'a Grip> {
+    rels.iter().filter_map(|r| match &r.rel { RelSpec::Grip(g) => Some(g), _ => None }).collect()
+}
+
+/// 同一对人马之间的 left_of / right_of：只用来定左右，间距交给缰绳。
+fn order_between(rel: &RelSpec, a: &str, b: &str) -> Option<f64> {
+    let RelSpec::Linear { a: x, pa, b: Some((y, pb)), .. } = rel else { return None };
+    let x_right = match (pa, pb) { (Prop::X0, Prop::X1) => 1.0, (Prop::X1, Prop::X0) => -1.0, _ => return None };
+    if x == b && y == a { Some(x_right) } else if x == a && y == b { Some(-x_right) } else { None }
+}
+
+fn record_between(rec_json: &str, g: &Grip) -> bool {
+    rel_key(rec_json).is_some_and(|k| k.starts_with("x序|")) && {
+        let mut v: Vec<NamedRel> = Vec::new();
+        json::parse(rec_json).ok().is_some_and(|j| parse_relation(&j, "", &mut v).is_ok())
+            && v.iter().any(|r| order_between(&r.rel, &g.a, &g.b).is_some())
+    }
+}
+
+fn poses_of(label: &str) -> Vec<String> {
+    motifs::split_label(label).1.pose.map(|p| p.split('+').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()
+}
+
+fn face_toward(label: &str, dir: f64, anchor: &dyn Fn(&str) -> Option<[f64; 2]>) -> String {
+    let side = |l: &str| anchor(l).map(|p| (anchor_frac(l, p).0 - 0.5) * dir).unwrap_or(0.0);
+    if side(label) > -0.04 { return label.to_string(); }
+    let first = if dir > 0.0 { "right" } else { "left" };
+    for f in [first, if first == "right" { "left" } else { "right" }] {
+        let l = motifs::with_params(label, &[("facing", f.to_string())]);
+        if side(&l) > 0.04 { return l; }
+    }
+    label.to_string()
+}
+
+fn jset_field(j: &mut J, k: &str, v: J) {
+    if let J::Obj(kv) = j {
+        match kv.iter_mut().find(|(n, _)| n == k) { Some(e) => e.1 = v, None => kv.push((k.to_string(), v)) }
+    }
+}
+
+/// 把握持关系落实到实例参数：持有者摆出姿态并朝向目标，目标戴上笼头并面向持有者。
+/// `place` 是决定左右时参考的位置。返回整理过的关系与记录。
+fn prepare_grips(t: &mut Table, doc: &Document, rels: &[NamedRel], records: &[(String, String)],
+                 place: &[(String, f64)], notes: &mut Vec<String>, dropped: &mut Vec<String>)
+                 -> Result<(Vec<NamedRel>, Vec<(String, String)>), ContractError> {
+    let stored: Vec<NamedRel> = doc.relations.iter().filter_map(|r| record_specs(r).ok()).flatten().collect();
+    let mut out_rels = rels.to_vec();
+    let mut out_recs = records.to_vec();
+    let mut used: Vec<(String, String)> = Vec::new();
+    let mut sizing = act::Sizing::new(t, rels, records, &stored);
+    act::prepare(t, doc, rels, &stored, &mut out_rels, &mut out_recs, place, &mut used, &mut sizing, notes, dropped)?;
+    let ground_of = |n: &str| rels.iter().chain(stored.iter()).find_map(|r| match &r.rel {
+        RelSpec::On { a, b } if a == n => Some(b.clone()),
+        RelSpec::Linear { a, pa: Prop::Y0 | Prop::Y1 | Prop::Cy, b, .. } if a == n => Some(format!("{:?}", b)),
+        _ => None,
+    });
+    for nr in out_rels.iter_mut() {
+        let RelSpec::Grip(g) = &mut nr.rel else { continue };
+        let kind = kind_of(g);
+        let (ai, bi) = (t.index(doc, &g.a)?, t.index(doc, &g.b)?);
+        if ai == bi { return Err(perr(format!("{}：a 和 b 不能是同一个部件", kind))); }
+        if b_is_frame(t, doc, bi) { return Err(perr(format!("{}：b={} 须是对象，不是区域或画布", kind, g.b))); }
+        if b_is_frame(t, doc, ai) { continue; }
+        if g.given {
+            sizing.remember(g.scale.as_deref(), t, ai, bi);
+            continue;
+        }
+        let Some(la) = t.labels[ai].clone() else { continue };
+        let Some((main_hand, _)) = motifs::grip_anchor(&la, None) else {
+            continue;
+        };
+        let at_x = |t: &Table, i: usize| place.iter().find(|(n, _)| *n == t.names[i]).map(|p| p.1);
+        let joins = g.lead && g.at.is_none() && motifs::is_riggable(&la)
+            && t.labels[bi].as_deref().is_some_and(|l| motifs::is_riggable(l) && motifs::grip_anchor(l, None).is_some());
+        let taken = used.iter().any(|(a, _)| *a == g.a);
+        let wanted = if g.lead { "lead" } else { "hold" };
+        let mut label = la.clone();
+        let prior = used.clone();
+        let busy = |n: &str, h: &str| prior.iter().any(|(a, u)| a == n && u == h);
+        let free_a = !t.parts[ai].fixed;
+        let keeps = poses_of(&la).iter().any(|p| matches!(p.as_str(), "look_back_lead" | "ride" | "carry" | "shoulder" | "hug"));
+        let off = if taken {
+            g.hand.clone().or_else(|| ["hand_l", "hand_r"].into_iter().find(|h| !busy(&g.a, h)).map(String::from))
+        } else { g.hand.clone().filter(|h| *h != main_hand && motifs::is_riggable(&la)) };
+        if joins {
+            if free_a && !taken { label = act::pose(&la, "reach"); }
+        } else if let Some(h) = off.as_deref().filter(|h| motifs::is_riggable(&la) && motifs::grip_pose_for(&la, h, wanted).is_some()) {
+            if free_a { label = act::add_pose(&la, &motifs::grip_pose_for(&la, h, wanted).unwrap()); }
+        } else if free_a && !taken && !keeps && motifs::has_pose(&la, wanted) {
+            let mut ps: Vec<String> = poses_of(&la).into_iter().filter(|p| !motifs::is_grip_pose(p) && p != "raise").collect();
+            ps.push(wanted.into());
+            label = motifs::with_params(&la, &[("pose", ps.join("+"))]);
+        }
+        let main_hand = motifs::grip_anchor(&label, None).map(|h| h.0).unwrap_or(main_hand);
+        let hand = match &g.hand {
+            Some(h) => h.clone(),
+            None if taken => ["hand_l", "hand_r"].into_iter().find(|h| !used.iter().any(|(a, u)| *a == g.a && u == h)
+                && motifs::grip_anchor(&label, Some(h)).is_some()).map(String::from)
+                .ok_or_else(|| perr(format!("{}：{} 的两只手都占满了", kind, g.a)))?,
+            None => main_hand.clone(),
+        };
+        g.hand = Some(hand.clone());
+        // 腾出手来：收起这只手自带的刀、矛
+        let held = motifs::carried(&label, &hand);
+        if !held.is_empty() && !t.parts[ai].fixed {
+            let mut hide = motifs::split_label(&label).1.hide;
+            hide.extend(held.iter().cloned());
+            label = motifs::with_params(&label, &[("hide", hide.join("+"))]);
+            notes.push(format!("{} 收起 {} 腾出手", g.a, held.join("、")));
+        }
+        used.push((g.a.clone(), hand.clone()));
+
+        if g.lead {
+            let ordered = rels.iter().chain(stored.iter()).find_map(|r| order_between(&r.rel, &g.a, &g.b));
+            let placed = match (at_x(t, ai).or(t.parts[ai].fixed.then(|| box_center(t.parts[ai].hint).0)),
+                                at_x(t, bi).or(t.parts[bi].fixed.then(|| box_center(t.parts[bi].hint).0))) {
+                (Some(x), Some(y)) if (y - x).abs() > 1.0 => Some((y - x).signum()),
+                _ => None,
+            };
+            let natural = motifs::grip_anchor(&label, Some(&hand)).map(|(_, p)| if anchor_frac(&label, p).0 >= 0.5 { 1.0 } else { -1.0 }).unwrap_or(1.0);
+            let dir = g.dir.or(if taken { None } else { ordered.or(placed) }).unwrap_or(natural);
+            g.dir = Some(dir);
+            if joins {
+                if free_a && !taken { label = act::turn(&label, dir); }
+                let lb = t.labels[bi].clone().unwrap();
+                let b_taken = used.iter().any(|(a, _)| *a == g.b);
+                let mut lb2 = lb.clone();
+                if !t.parts[bi].fixed && !b_taken { lb2 = act::turn(&act::pose(&lb, "reach"), -dir); }
+                let bh = ["hand_r", "hand_l"].into_iter().find(|h| !busy(&g.b, h) && motifs::grip_anchor(&lb2, Some(h)).is_some())
+                    .ok_or_else(|| perr(format!("lead：{} 的两只手都占满了", g.b)))?.to_string();
+                if !t.parts[bi].fixed { lb2 = act::empty_hand(&lb2, &bh, &g.b, notes); }
+                used.push((g.b.clone(), bh.clone()));
+                let (ga, gb) = (ground_of(&g.a), ground_of(&g.b));
+                let same = ga.is_none() || gb.is_none() || ga == gb;
+                                g.scale = sizing.pick(t, ai, bi, true);
+                t.labels[ai] = Some(label.clone());
+                t.labels[bi] = Some(lb2);
+                g.ground = same && act::meet(t, &sizing, ai, &hand, bi, &bh, (28.0, 115.0), 40.0);
+                label = t.labels[ai].clone().unwrap();
+                g.b_hand = Some(bh);
+            } else {
+            if !t.parts[ai].fixed && hand == main_hand {
+                label = face_toward(&label, dir, &|l| motifs::grip_anchor(l, Some(&hand)).map(|h| h.1));
+            }
+            if let (false, Some(lb)) = (t.parts[bi].fixed, t.labels[bi].clone()) {
+                let mut ps = poses_of(&lb);
+                let mut lb2 = lb.clone();
+                if motifs::has_pose(&lb, "bridle") && !ps.iter().any(|p| p == "bridle") {
+                    ps.insert(0, "bridle".into());
+                    lb2 = motifs::with_params(&lb, &[("pose", ps.join("+"))]);
+                }
+                if g.at.is_none() { lb2 = face_toward(&lb2, -dir, &motifs::tether_anchor); }
+                t.labels[bi] = Some(lb2);
+            }
+            if g.at.is_none() && t.labels[bi].as_deref().and_then(motifs::tether_anchor).is_none() {
+                g.at = Some((if dir > 0.0 { 0.0 } else { 1.0 }, 0.5));
+            }
+            let (ga, gb) = (ground_of(&g.a), ground_of(&g.b));
+            let walker = t.labels[bi].as_deref().and_then(motifs::class) == Some(motifs::Class::Character);
+            g.ground = walker && (ga.is_none() || gb.is_none() || ga == gb);
+            }
+            let pair: Vec<NamedRel> = rels.iter().filter(|r| order_between(&r.rel, &g.a, &g.b).is_some()).cloned().collect();
+            for r in &pair { notes.push(format!("{} 的间距由缰绳决定，只取左右", r.tag)); }
+            for rec in &doc.relations { if record_between(&rec.json, g) { dropped.push(rec.tag.clone()); } }
+        } else {
+            if !t.parts[ai].fixed && hand == main_hand {
+                if let Some(dir) = g.dir { label = face_toward(&label, dir, &|l| motifs::grip_anchor(l, Some(&hand)).map(|h| h.1)); }
+            }
+            if let (None, Some(lb)) = (g.at, t.labels[bi].clone().filter(|l| motifs::tether::port(l, "grip").is_some())) {
+                let mut lb2 = lb.clone();
+                if !t.parts[bi].fixed {
+                    let face = motifs::facing_dir(&label);
+                    let right = if face != 0.0 && motifs::is_rigged(&label) { face > 0.0 }
+                        else { motifs::grip_anchor(&label, Some(&hand)).is_none_or(|(_, p)| anchor_frac(&label, p).0 >= 0.5) };
+                    lb2 = act::turn(&lb, if right { 1.0 } else { -1.0 });
+                }
+                t.labels[bi] = Some(lb2.clone());
+                t.labels[ai] = Some(label.clone());
+                g.scale = sizing.pick(t, ai, bi, false).or(g.scale.take());
+                let mut at = anchor_frac(&lb2, motifs::tether::port(&lb2, "grip").unwrap());
+                // 长杖类道具：握点顺杆移到手的高度，杖尾不插进地里
+                if let (Some(k), Some((_, hp))) = (sizing.ratio(t, ai, bi), motifs::grip_anchor(&label, Some(&hand))) {
+                    let c = unit_content(&lb2);
+                    let lift = (1.0 - anchor_frac(&label, hp).1) / k;
+                    if (c[2] - c[0]) / (c[3] - c[1]) < 0.3 && 1.0 - at.1 > lift && (0.05..1.0).contains(&(1.0 - lift)) { at.1 = 1.0 - lift; }
+                }
+                g.at = Some(at);
+            }
+            if g.at.is_none() {
+                let b = t.parts[bi].hint;
+                let ratio = t.labels[bi].as_deref().map(|l| { let c = unit_content(l); (c[2] - c[0]) / (c[3] - c[1]) })
+                    .unwrap_or((b[2] - b[0]) / (b[3] - b[1]).max(1e-6));
+                let right = motifs::grip_anchor(&label, Some(&hand)).is_none_or(|(_, p)| anchor_frac(&label, p).0 >= 0.5);
+                // 长杆握中段，宽物握靠近身体的一侧
+                g.at = Some(if ratio < 0.4 { (0.5, 0.6) } else { (if right { 0.15 } else { 0.85 }, 0.3) });
+            }
+            g.dir = None;
+        }
+        let occ = rels.iter().find_map(|r| match &r.rel {
+            RelSpec::Front { a, b } if *a == g.a && *b == g.b => Some(Occlusion::Behind),
+            RelSpec::Front { a, b } if *a == g.b && *b == g.a => Some(g.occlusion.filter(|o| *o != Occlusion::Behind)
+                .unwrap_or(if g.lead { Occlusion::Front } else { Occlusion::Grip })),
+            _ => None,
+        }).or(g.occlusion).unwrap_or(Occlusion::default_for(g.lead));
+        g.occlusion = Some(occ);
+        t.labels[ai] = Some(label);
+        if let Some((_, text)) = out_recs.iter_mut().find(|(tag, _)| *tag == nr.tag) {
+            let mut j = json::parse(text).map_err(perr)?;
+            jset_field(&mut j, "hand", J::Str(hand));
+            jset_field(&mut j, "occlusion", J::Str(occ.name().into()));
+            if let Some(d) = g.dir { jset_field(&mut j, "side", J::Str(if d > 0.0 { "right" } else { "left" }.into())); }
+            else if let J::Obj(kv) = &mut j { kv.retain(|(k, _)| k != "side"); }
+            if let Some((u, v)) = g.at { jset_field(&mut j, "at", J::Arr(vec![J::Num(u), J::Num(v)])); }
+            if g.lead { jset_field(&mut j, "ground", J::Bool(g.ground)); }
+            if let Some(h) = &g.b_hand { jset_field(&mut j, "b_hand", J::Str(h.clone())); }
+            if let Some(s) = &g.scale { jset_field(&mut j, "auto_scale", J::Str(s.clone())); }
+            *text = j.dump();
+        }
+    }
+    let leads: Vec<Grip> = grips(&out_rels).into_iter().filter(|g| g.lead).cloned().collect();
+    out_rels.retain(|r| !leads.iter().any(|g| order_between(&r.rel, &g.a, &g.b).is_some()));
+    for nr in out_rels.iter_mut() {
+        if let RelSpec::Distribute { items, axis: Axis::X, .. } = &mut nr.rel {
+            for g in &leads {
+                if items.contains(&g.a) && items.contains(&g.b) {
+                    items.retain(|i| *i != g.b);
+                    notes.push(format!("{} 由 {} 牵着，不再参与 distribute", g.b, g.a));
+                }
+            }
+        }
+    }
+    // 分布里去掉被牵者后剩下不足两项的，整条作废；否则改写记录
+    let mut gone = Vec::new();
+    out_rels.retain(|r| match &r.rel {
+        RelSpec::Distribute { items, .. } if items.len() < 2 => { gone.push(r.tag.clone()); false }
+        _ => true,
+    });
+    out_recs.retain(|(tag, text)| !gone.contains(tag) && !leads.iter().any(|g| record_between(text, g)));
+    for nr in &out_rels {
+        if let (RelSpec::Distribute { items, .. }, false) = (&nr.rel, leads.is_empty()) {
+            if let Some((_, text)) = out_recs.iter_mut().find(|(tag, _)| *tag == nr.tag) {
+                let mut j = json::parse(text).map_err(perr)?;
+                jset_field(&mut j, "items", J::Arr(items.iter().cloned().map(J::Str).collect()));
+                *text = j.dump();
+            }
+        }
+    }
+    for rec in &doc.relations {
+        if !leads.is_empty() && rec.tag.starts_with("distribute") && leads.iter().any(|g| mentions(rec, &g.a) && mentions(rec, &g.b)) {
+            dropped.push(rec.tag.clone());
+        }
+    }
+    Ok((out_rels, out_recs))
+}
+
+/// 已有 lead 关系的同一对对象上再写 left_of / right_of：间距仍由缰绳决定。
+fn drop_orders_on_stored_leads(doc: &Document, rels: &mut Vec<NamedRel>, recs: &mut Vec<(String, String)>, notes: &mut Vec<String>) {
+    let stored: Vec<Grip> = doc.relations.iter().filter(|r| r.tag.starts_with("lead"))
+        .filter_map(|r| record_specs(r).ok()).flatten().filter_map(|r| match r.rel { RelSpec::Grip(g) => Some(g), _ => None }).collect();
+    if stored.is_empty() { return; }
+    rels.retain(|r| {
+        let hit = stored.iter().any(|g| order_between(&r.rel, &g.a, &g.b).is_some());
+        if hit { notes.push(format!("{} 忽略：两者由缰绳相连", r.tag)); }
+        !hit
+    });
+    recs.retain(|(_, text)| !stored.iter().any(|g| record_between(text, g)));
+}
+
 fn resolve(t: &mut Table, doc: &Document, rel: &RelSpec) -> Result<Vec<Relation>, ContractError> {
+    if let RelSpec::Grip(g) = rel { return grip_rels(t, doc, g); }
+    if let RelSpec::Act(a) = rel { return act::resolve(t, doc, a); }
     if let RelSpec::On { a, b } = rel {
         let container = (b == "canvas" || doc.regions.contains_key(b)) && object_ref(doc, b).is_none();
         let (ai, bi) = (t.index(doc, a)?, t.index(doc, b)?);
@@ -454,7 +893,7 @@ fn resolve(t: &mut Table, doc: &Document, rel: &RelSpec) -> Result<Vec<Relation>
         let mut idx = Vec::new();
         for n in items {
             let i = t.index(doc, n)?;
-            let h = t.labels[i].as_deref().and_then(motifs::height_of).ok_or_else(|| perr(format!(
+            let h = t.labels[i].as_deref().and_then(motifs::posed_height).ok_or_else(|| perr(format!(
                 "true_scale：{} 没有标称身高（只支持语义模板；模板加 \"height\":米，或 label 写成 {}(身高=1.7)）", n,
                 t.labels[i].as_deref().map(|l| motifs::split_label(l).0).unwrap_or(n))))?;
             idx.push((i, h));
@@ -476,8 +915,181 @@ fn resolve(t: &mut Table, doc: &Document, rel: &RelSpec) -> Result<Vec<Relation>
             items: items.iter().map(|n| t.index(doc, n)).collect::<Result<_, _>>()?, axis: *axis, gap: *gap,
         },
         RelSpec::Front { .. } => return Ok(Vec::new()),
-        RelSpec::On { .. } | RelSpec::TrueScale { .. } => unreachable!(),
+        RelSpec::On { .. } | RelSpec::TrueScale { .. } | RelSpec::Grip(_) | RelSpec::Act(_) => unreachable!(),
+        RelSpec::Concentric { a, b } | RelSpec::CenterDistance { a, b, .. } | RelSpec::EqualRadius { a, b }
+        | RelSpec::Tangent { a, b } | RelSpec::CenterH { a, b } | RelSpec::CenterV { a, b }
+        | RelSpec::Symmetric { a, b, .. } | RelSpec::Snap { a, b, .. } => {
+            let _ = (t.index(doc, a)?, t.index(doc, b)?);
+            return Ok(Vec::new());
+        }
     }])
+}
+
+fn is_geom(rel: &RelSpec) -> bool {
+    matches!(rel, RelSpec::Concentric { .. } | RelSpec::CenterDistance { .. } | RelSpec::EqualRadius { .. }
+        | RelSpec::Tangent { .. } | RelSpec::CenterH { .. } | RelSpec::CenterV { .. }
+        | RelSpec::Symmetric { .. } | RelSpec::Snap { .. })
+}
+
+fn box_center(b: [f64; 4]) -> (f64, f64) { ((b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5) }
+fn box_radius(b: [f64; 4]) -> f64 { ((b[2] - b[0]).min(b[3] - b[1]) * 0.5).max(0.0) }
+
+fn shift_box(b: [f64; 4], cx: f64, cy: f64) -> [f64; 4] {
+    let (ox, oy) = box_center(b);
+    let (dx, dy) = (cx - ox, cy - oy);
+    [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]
+}
+
+fn scale_box_radius(b: [f64; 4], r: f64) -> [f64; 4] {
+    let old = box_radius(b);
+    if old < 1e-9 { return b; }
+    let (cx, cy) = box_center(b);
+    let k = r / old;
+    let (hw, hh) = ((b[2] - b[0]) * 0.5 * k, (b[3] - b[1]) * 0.5 * k);
+    [cx - hw, cy - hh, cx + hw, cy + hh]
+}
+
+fn motif_ports_world(label: &str, visual: [f64; 4]) -> Vec<(String, f64, f64, f64)> {
+    let frame = motif_frame(label, visual);
+    let f = motifs::Frame { x0: frame.min_x, y0: frame.min_y, x1: frame.max_x, y1: frame.max_y };
+    motifs::ports_of(label).into_iter().map(|(n, p, a)| {
+        let (x, y) = motifs::map_unit(label, &f, p[0], p[1]);
+        (n, x, y, a)
+    }).collect()
+}
+
+/// 实例端口的世界坐标；部件名或无名对象均可。
+pub fn port_world(doc: &Document, name: &str, port: &str) -> Option<(f64, f64)> {
+    let id = object_ref(doc, name)?;
+    let Element::SemanticInstance { label, bbox, .. } = &doc.objects[&id].element else { return None };
+    let visual = bbox_arr(&visual_bbox(&doc.objects[&id].element));
+    let _ = bbox;
+    motif_ports_world(label, visual).into_iter().find(|(n, _, _, _)| n == port).map(|(_, x, y, _)| (x, y))
+}
+
+fn assembly_part(id: &str, label: &str, visual: [f64; 4]) -> exporters::assembly::Part {
+    let frame = motif_frame(label, visual);
+    let ports = motif_ports_world(label, visual).into_iter().map(|(name, x, y, angle_deg)| {
+        exporters::assembly::Port { name, x: x - frame.min_x, y: y - frame.min_y, angle_deg }
+    }).collect();
+    exporters::assembly::Part { id: id.into(), x: frame.min_x, y: frame.min_y, angle_deg: 0.0, ports }
+}
+
+/// 盒布局之后：几何约束投影 + 端口吸附。返回更新后的盒。
+fn refine_geom(t: &Table, boxes: &mut [[f64; 4]], rels: &[NamedRel], labels: &[Option<String>]) -> Result<(), ContractError> {
+    let geom: Vec<&NamedRel> = rels.iter().filter(|r| is_geom(&r.rel) && !matches!(r.rel, RelSpec::Snap { .. })).collect();
+    if !geom.is_empty() {
+        let mut g = exporters::solver::ConstraintGraph::new();
+        for (i, name) in t.names.iter().enumerate() {
+            let (cx, cy) = box_center(boxes[i]);
+            let mut n = exporters::solver::Node2D::circle(cx, cy, box_radius(boxes[i]));
+            if t.parts[i].fixed { n = n.fixed(); }
+            g.add_node(name.clone(), n);
+        }
+        for nr in &geom {
+            use exporters::solver::Constraint::*;
+            let c = match &nr.rel {
+                RelSpec::Concentric { a, b } => Concentric(a.clone(), b.clone()),
+                RelSpec::CenterDistance { a, b, dist } => Distance(a.clone(), b.clone(), *dist),
+                RelSpec::EqualRadius { a, b } => EqualRadius(a.clone(), b.clone()),
+                RelSpec::Tangent { a, b } => TangentExternal(a.clone(), b.clone()),
+                RelSpec::CenterH { a, b } => Horizontal(a.clone(), b.clone()),
+                RelSpec::CenterV { a, b } => Vertical(a.clone(), b.clone()),
+                RelSpec::Symmetric { a, b, axis } => SymmetricX(a.clone(), b.clone(), *axis),
+                _ => continue,
+            };
+            g.add_constraint(c);
+        }
+        let rep = g.solve(64, 1e-3);
+        if !rep.converged {
+            return Err(ContractError::Unsatisfiable(format!("几何约束未收敛 residual={:.4}", rep.max_residual)));
+        }
+        for (i, name) in t.names.iter().enumerate() {
+            if t.parts[i].fixed { continue; }
+            if let Some(n) = g.nodes.get(name) {
+                boxes[i] = scale_box_radius(boxes[i], n.r.max(0.0));
+                boxes[i] = shift_box(boxes[i], n.x, n.y);
+            }
+        }
+    }
+    for nr in rels.iter().filter(|r| matches!(r.rel, RelSpec::Snap { .. })) {
+        let RelSpec::Snap { a, a_port, b, b_port } = &nr.rel else { continue };
+        let ia = t.names.iter().position(|n| n == a).ok_or_else(|| perr(format!("snap 未知部件 {}", a)))?;
+        let ib = t.names.iter().position(|n| n == b).ok_or_else(|| perr(format!("snap 未知部件 {}", b)))?;
+        let la = labels.get(ia).and_then(|x| x.as_deref()).ok_or_else(|| perr(format!("snap 只支持语义模板：{}", a)))?;
+        let lb = labels.get(ib).and_then(|x| x.as_deref()).ok_or_else(|| perr(format!("snap 只支持语义模板：{}", b)))?;
+        if motifs::ports_of(la).iter().all(|(n, _, _)| n != a_port) {
+            return Err(perr(format!("snap：{} 没有端口 {}（可用：{}）", a, a_port,
+                motifs::ports_of(la).iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>().join("、"))));
+        }
+        if motifs::ports_of(lb).iter().all(|(n, _, _)| n != b_port) {
+            return Err(perr(format!("snap：{} 没有端口 {}（可用：{}）", b, b_port,
+                motifs::ports_of(lb).iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>().join("、"))));
+        }
+        let parent = assembly_part(a, la, boxes[ia]);
+        let mut child = assembly_part(b, lb, boxes[ib]);
+        if !exporters::assembly::snap_part_to_port(&parent, a_port, &mut child, b_port) {
+            return Err(perr(format!("snap 失败：{}:{} → {}:{}", a, a_port, b, b_port)));
+        }
+        let old = motif_frame(lb, boxes[ib]);
+        let dx = child.x - old.min_x;
+        let dy = child.y - old.min_y;
+        boxes[ib] = [boxes[ib][0] + dx, boxes[ib][1] + dy, boxes[ib][2] + dx, boxes[ib][3] + dy];
+        let _ = child.angle_deg;
+    }
+    Ok(())
+}
+
+fn geom_broken(doc: &Document, rec: &RelationRecord) -> Option<String> {
+    let specs = record_specs(rec).ok()?;
+    for nr in specs {
+        match &nr.rel {
+            RelSpec::Concentric { a, b } => {
+                let ca = box_center(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, a)?].element)));
+                let cb = box_center(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, b)?].element)));
+                if (ca.0 - cb.0).hypot(ca.1 - cb.1) > 0.6 { return Some(rec.tag.clone()); }
+            }
+            RelSpec::Snap { a, a_port, b, b_port } => {
+                let pa = port_world(doc, a, a_port)?;
+                let pb = port_world(doc, b, b_port)?;
+                if (pa.0 - pb.0).hypot(pa.1 - pb.1) > 0.8 { return Some(rec.tag.clone()); }
+            }
+            RelSpec::CenterDistance { a, b, dist } => {
+                let ca = box_center(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, a)?].element)));
+                let cb = box_center(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, b)?].element)));
+                if ((ca.0 - cb.0).hypot(ca.1 - cb.1) - dist).abs() > 0.8 { return Some(rec.tag.clone()); }
+            }
+            RelSpec::EqualRadius { a, b } => {
+                let ra = box_radius(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, a)?].element)));
+                let rb = box_radius(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, b)?].element)));
+                if (ra - rb).abs() > 0.8 { return Some(rec.tag.clone()); }
+            }
+            RelSpec::Tangent { a, b } => {
+                let ba = bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, a)?].element));
+                let bb = bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, b)?].element));
+                let ca = box_center(ba); let cb = box_center(bb);
+                let want = box_radius(ba) + box_radius(bb);
+                if ((ca.0 - cb.0).hypot(ca.1 - cb.1) - want).abs() > 0.8 { return Some(rec.tag.clone()); }
+            }
+            RelSpec::CenterH { a, b } => {
+                let ca = box_center(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, a)?].element)));
+                let cb = box_center(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, b)?].element)));
+                if (ca.1 - cb.1).abs() > 0.6 { return Some(rec.tag.clone()); }
+            }
+            RelSpec::CenterV { a, b } => {
+                let ca = box_center(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, a)?].element)));
+                let cb = box_center(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, b)?].element)));
+                if (ca.0 - cb.0).abs() > 0.6 { return Some(rec.tag.clone()); }
+            }
+            RelSpec::Symmetric { a, b, axis } => {
+                let ca = box_center(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, a)?].element)));
+                let cb = box_center(bbox_arr(&visual_bbox(&doc.objects[&object_ref(doc, b)?].element)));
+                if ((ca.0 + cb.0) * 0.5 - axis).abs() > 0.6 || (ca.1 - cb.1).abs() > 0.6 { return Some(rec.tag.clone()); }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// true_scale 只定相对比例；组里没有任何部件被 w/h 定住时，绝对大小只剩 hint，
@@ -502,7 +1114,7 @@ fn true_scale_default(t: &Table, doc: &Document, spec: &ComposeSpec, rels: &[Tag
     });
     if anchored { return None; }
     let tallest = *group.iter().max_by(|&&a, &&b| {
-        let h = |i: usize| t.labels[i].as_deref().and_then(motifs::height_of).unwrap_or(0.0);
+        let h = |i: usize| t.labels[i].as_deref().and_then(motifs::posed_height).unwrap_or(0.0);
         h(a).total_cmp(&h(b))
     })?;
     let region = spec.relations.iter().find_map(|nr| match &nr.rel {
@@ -569,14 +1181,18 @@ pub fn check_relations(doc: &mut Document) -> Result<(Vec<String>, Vec<String>),
         }
     }
     doc.relations = keep;
-    Ok((layout::check(&t.parts, &rels, CHECK_TOL), dropped))
+    let mut broken = layout::check(&t.parts, &rels, CHECK_TOL);
+    for rec in &doc.relations {
+        if let Some(tag) = geom_broken(doc, rec) { broken.push(tag); }
+    }
+    Ok((broken, dropped))
 }
 
 /// 关系原文是否引用了某部件（a / b / items）
 pub fn mentions(rec: &RelationRecord, name: &str) -> bool {
     let Ok(j) = json::parse(&rec.json) else { return false };
     let hit = |k: &str| j.get(k).and_then(|x| x.str()) == Some(name);
-    hit("a") || hit("b") || j.get("items").and_then(|x| x.arr())
+    hit("a") || hit("b") || hit("item") || j.get("items").and_then(|x| x.arr())
         .map(|a| a.iter().any(|x| x.str() == Some(name))).unwrap_or(false)
 }
 
@@ -609,11 +1225,52 @@ pub fn parse_relayout(j: &J) -> Result<RelayoutSpec, ContractError> {
     Ok(RelayoutSpec { parts, relations, records })
 }
 
+fn ids_free(spec: &RelayoutSpec, doc: &Document, id: ink_core::Id) -> bool {
+    spec.parts.iter().any(|n| object_ref(doc, n) == Some(id)) && !doc.objects[&id].locked
+}
+
 /// 已有部件按「全部持久关系 + 新关系」重新求解：列出的部件可动，其余只读；求解后按新盒重画。
 pub fn relayout(doc: &mut Document, spec: &RelayoutSpec) -> Result<String, ContractError> {
     let mut t = Table { names: Vec::new(), parts: Vec::new(), labels: Vec::new() };
     let mut rels: Vec<Tagged> = Vec::new();
     let mut ids = Vec::new();
+    let mut prep = spec.clone();
+    let (mut grip_notes, mut superseded) = (Vec::new(), Vec::new());
+    {
+        let mut pre = Table { names: Vec::new(), parts: Vec::new(), labels: Vec::new() };
+        let mut place = Vec::new();
+        for name in &spec.parts {
+            let i = pre.index(doc, name).ok();
+            let Some(i) = i else { continue };
+            if object_ref(doc, name).is_none() { continue; }
+            pre.parts[i].fixed = false;
+            place.push((name.clone(), box_center(pre.parts[i].hint).0));
+        }
+        if needs_prep(&spec.relations) {
+            (prep.relations, prep.records) = prepare_grips(&mut pre, doc, &spec.relations, &spec.records, &place, &mut grip_notes, &mut superseded)?;
+            for (name, l) in pre.names.iter().zip(&pre.labels) {
+                let (Some(id), Some(l)) = (object_ref(doc, name), l) else { continue };
+                act::rescale_stored(doc, name, id, l, any_act(&spec.relations));
+                if let Element::SemanticInstance { label, .. } = &mut doc.objects.get_mut(&id).unwrap().element { *label = l.clone(); }
+            }
+        }
+        drop_orders_on_stored_leads(doc, &mut prep.relations, &mut prep.records, &mut grip_notes);
+        let mut order: Vec<(Option<ink_core::Id>, Option<ink_core::Id>)> = act::fronts(doc, &Table { names: Vec::new(), parts: Vec::new(), labels: Vec::new() }, &prep.relations)
+            .into_iter().map(|(f, b)| (object_ref(doc, &f), object_ref(doc, &b))).collect();
+        order.extend(grips(&prep.relations).into_iter().map(|g| {
+            let (a, b) = (object_ref(doc, &g.a), object_ref(doc, &g.b));
+            if g.occlusion == Some(Occlusion::Behind) { (a, b) } else { (b, a) }
+        }));
+        for (front, back) in order {
+            let (Some(front), Some(back)) = (front, back) else { continue };
+            let (zf, zb) = (doc.objects[&front].z_order, doc.objects[&back].z_order);
+            if zf < zb || (zf == zb && front < back) {
+                if ids_free(spec, doc, front) { doc.objects.get_mut(&front).unwrap().z_order = zb + 1; }
+                else if ids_free(spec, doc, back) { doc.objects.get_mut(&back).unwrap().z_order = zf - 1; }
+            }
+        }
+    }
+    let spec = &prep;
     for (i, name) in spec.parts.iter().enumerate() {
         if t.names.contains(name) { return Err(perr(format!("relayout 部件重复：{}", name))); }
         let id = object_ref(doc, name).ok_or_else(|| perr(format!("relayout 未知部件 {}（部件名或无名对象 label#id）", name)))?;
@@ -629,8 +1286,8 @@ pub fn relayout(doc: &mut Document, spec: &RelayoutSpec) -> Result<String, Contr
         t.labels.push(motif_label(&o.element));
         ids.push(id);
     }
-    let mut superseded = Vec::new();
     for rec in doc.relations.clone() {
+        if superseded.contains(&rec.tag) { continue; }
         if same_thing(&rec, &spec.records) { superseded.push(rec.tag.clone()); continue; }
         for nr in record_specs(&rec)? {
             if let Ok(rs) = resolve(&mut t, doc, &nr.rel) { rels.extend(rs.into_iter().map(|rel| Tagged { rel, tag: rec.tag.clone() })); }
@@ -639,13 +1296,21 @@ pub fn relayout(doc: &mut Document, spec: &RelayoutSpec) -> Result<String, Contr
     for nr in &spec.relations {
         rels.extend(resolve(&mut t, doc, &nr.rel)?.into_iter().map(|rel| Tagged { rel, tag: nr.tag.clone() }));
     }
+    let rels = prefer_rein(&t, &rels);
     let rep = layout::solve(&t.parts, &rels);
     if !rep.ok() { return Err(ContractError::Unsatisfiable(rep.conflicts.join("; "))); }
+    let mut boxes = rep.boxes.clone();
+    let mut named: Vec<NamedRel> = spec.relations.clone();
+    for rec in &doc.relations {
+        if superseded.contains(&rec.tag) { continue; }
+        named.extend(record_specs(rec)?);
+    }
+    refine_geom(&t, &mut boxes, &named, &t.labels)?;
     doc.relations.retain(|r| !superseded.contains(&r.tag));
     for (i, id) in ids.iter().enumerate() {
         let old = bbox_arr(&visual_bbox(&doc.objects[id].element));
         let o = doc.objects.get_mut(id).unwrap();
-        o.element = refit(&o.element, old, rep.boxes[i]);
+        o.element = refit(&o.element, old, boxes[i]);
     }
     let rev = doc.revision;
     for (tag, json) in &spec.records {
@@ -656,6 +1321,7 @@ pub fn relayout(doc: &mut Document, spec: &RelayoutSpec) -> Result<String, Contr
     } else {
         format!("relayout: {} 部件，未完全约束（保持原位）：{}", ids.len(), rep.free.join(","))
     };
+    for n in &grip_notes { note.push_str(&format!("；{}", n)); }
     if !superseded.is_empty() { note.push_str(&format!("；新关系取代同类旧关系 {}", superseded.join("、"))); }
     Ok(note)
 }
@@ -753,6 +1419,38 @@ pub fn lower(doc: &Document, spec: &ComposeSpec) -> Result<Lowered, ContractErro
         t.parts.push(layout::Part { name: p.name.clone(), hint, fixed: false });
         t.labels.push(match &p.shape { PartShape::Motif(l) => Some(l.clone()), _ => None });
     }
+    let (mut grip_notes, mut superseded) = (Vec::new(), Vec::<String>::new());
+    let mut prep = spec.clone();
+    if needs_prep(&spec.relations) {
+        let place: Vec<(String, f64)> = (0..spec.parts.len()).filter(|&i| spec.parts[i].hint.is_some() || existing[i].is_some())
+            .map(|i| (t.names[i].clone(), box_center(t.parts[i].hint).0)).collect();
+        let n = t.names.len();
+        (prep.relations, prep.records) = prepare_grips(&mut t, doc, &spec.relations, &spec.records, &place, &mut grip_notes, &mut superseded)?;
+        t.names.truncate(n); t.parts.truncate(n); t.labels.truncate(n);
+    }
+    // 只重摆被牵的一方时，旧的握持关系仍在，笼头朝向要补回来
+    let mut kept: Vec<Grip> = Vec::new();
+    for rec in doc.relations.iter().filter(|r| r.tag.starts_with("lead") || r.tag.starts_with("hold")) {
+        let Some(RelSpec::Grip(mut g)) = record_specs(rec)?.into_iter().next().map(|r| r.rel) else { continue };
+        let Some(bi) = t.names.iter().position(|n| *n == g.b) else { continue };
+        if t.names.contains(&g.a) { continue; }
+        if let (Some(_), Some(lb), Some(dir)) = (&g.b_hand, t.labels[bi].clone(), g.dir) {
+            if motifs::is_riggable(&lb) { t.labels[bi] = Some(act::turn(&act::pose(&lb, "reach"), -dir)); }
+        } else if let (true, Some(lb), Some(dir)) = (g.lead, t.labels[bi].clone(), g.dir.take()) {
+            let mut ps = poses_of(&lb);
+            let mut lb2 = lb.clone();
+            if motifs::has_pose(&lb, "bridle") && !ps.iter().any(|p| p == "bridle") {
+                ps.insert(0, "bridle".into());
+                lb2 = motifs::with_params(&lb, &[("pose", ps.join("+"))]);
+            }
+            t.labels[bi] = Some(if g.at.is_none() { face_toward(&lb2, -dir, &motifs::tether_anchor) } else { lb2 });
+        }
+        kept.push(g);
+    }
+    drop_orders_on_stored_leads(doc, &mut prep.relations, &mut prep.records, &mut grip_notes);
+    let any_grip = needs_prep(&prep.relations) || !kept.is_empty();
+    for (p, l) in prep.parts.iter_mut().zip(&t.labels) { if let Some(l) = l { p.shape = PartShape::Motif(l.clone()); } }
+    let spec = &prep;
     let set = |a: usize, pa: Prop, c: f64| Relation::Linear { a, pa, cmp: Cmp::Eq, k: 0.0, b: None, c };
     for (i, p) in spec.parts.iter().enumerate() {
         if let Some(w) = p.w { rels.push(Tagged { rel: set(i, Prop::W, w), tag: format!("{}.w", p.name) }); }
@@ -776,6 +1474,20 @@ pub fn lower(doc: &Document, spec: &ComposeSpec) -> Result<Lowered, ContractErro
         }
     }
     let mut fronts: Vec<(usize, usize, String)> = Vec::new();
+    for (f, b) in act::fronts(doc, &t, &spec.relations) {
+        if spec.relations.iter().any(|r| matches!(&r.rel, RelSpec::Front { a, b: c } if (*a == f && *c == b) || (*a == b && *c == f))) { continue; }
+        let (fi, bi) = (t.index(doc, &f)?, t.index(doc, &b)?);
+        if fi < spec.parts.len() || bi < spec.parts.len() { fronts.push((fi, bi, format!("{} 在 {} 前", f, b))); }
+    }
+    for g in grips(&spec.relations) {
+        let (ai, bi) = (t.index(doc, &g.a)?, t.index(doc, &g.b)?);
+        if ai == bi { continue; }
+        let (f, b) = if g.occlusion == Some(Occlusion::Behind) { (ai, bi) } else { (bi, ai) };
+        if !spec.relations.iter().any(|r| matches!(&r.rel, RelSpec::Front { a, b } if (*a == g.a && *b == g.b) || (*a == g.b && *b == g.a)))
+            && (f < spec.parts.len() || b < spec.parts.len()) {
+            fronts.push((f, b, format!("{}({},{})", kind_of(g), g.a, g.b)));
+        }
+    }
     for nr in &spec.relations {
         if let RelSpec::Front { a, b } = &nr.rel {
             fronts.push((t.index(doc, a)?, t.index(doc, b)?, nr.tag.clone()));
@@ -784,7 +1496,7 @@ pub fn lower(doc: &Document, spec: &ComposeSpec) -> Result<Lowered, ContractErro
         rels.extend(resolve(&mut t, doc, &nr.rel)?.into_iter().map(|rel| Tagged { rel, tag: nr.tag.clone() }));
     }
     // 重新声明的已有部件：以它为主语（a）的旧关系被本次声明取代；别的部件依赖它的关系照常守住
-    let mut superseded: Vec<String> = doc.relations.iter().filter(|r| same_thing(r, &spec.records)).map(|r| r.tag.clone()).collect();
+    for r in doc.relations.iter().filter(|r| same_thing(r, &spec.records)) { if !superseded.contains(&r.tag) { superseded.push(r.tag.clone()); } }
     if !existing.iter().all(|e| e.is_none()) {
         for rec in doc.relations.clone() {
             if superseded.contains(&rec.tag) { continue; }
@@ -798,6 +1510,7 @@ pub fn lower(doc: &Document, spec: &ComposeSpec) -> Result<Lowered, ContractErro
         }
     }
 
+    let mut rels = prefer_rein(&t, &rels);
     let default_h = true_scale_default(&t, doc, spec, &rels, &existing, frame);
     if let Some((i, h, _)) = &default_h {
         rels.push(Tagged { rel: set(*i, Prop::H, *h), tag: format!("{}.h(true_scale 默认)", t.names[*i]) });
@@ -806,9 +1519,19 @@ pub fn lower(doc: &Document, spec: &ComposeSpec) -> Result<Lowered, ContractErro
     if !rep.ok() {
         return Err(ContractError::Unsatisfiable(rep.conflicts.join("; ")));
     }
+    let mut boxes = rep.boxes.clone();
+    let mut named = spec.relations.clone();
+    for rec in &doc.relations {
+        if superseded.contains(&rec.tag) { continue; }
+        named.extend(record_specs(rec)?);
+    }
+    refine_geom(&t, &mut boxes, &named, &t.labels)?;
 
     let n_new = spec.parts.len();
-    let mut z: Vec<i32> = spec.parts.iter().map(|p| p.z_order).collect();
+    let mut z: Vec<i32> = spec.parts.iter().zip(&existing).map(|(p, e)| match e {
+        Some(id) if any_grip => doc.objects[id].z_order,
+        _ => p.z_order,
+    }).collect();
     let z_of = |i: usize, z: &Vec<i32>| -> i32 {
         if i < n_new { z[i] } else { doc.object_by_name(&t.names[i]).map(|id| doc.objects[&id].z_order).unwrap_or(0) }
     };
@@ -832,11 +1555,12 @@ pub fn lower(doc: &Document, spec: &ComposeSpec) -> Result<Lowered, ContractErro
         Placed {
             name: p.name.clone(),
             existing: existing[i],
-            element: shape_element(&p.shape, rep.boxes[i], locked),
-            visual: arr_bbox(rep.boxes[i]),
+            element: shape_element(&p.shape, boxes[i], locked),
+            visual: arr_bbox(boxes[i]),
             layer: p.layer.clone().unwrap_or_else(|| spec.layer.clone()),
             paint: p.paint.clone(),
             z_order: z[i],
+            restack: any_grip,
             locked,
             explanation: match &p.explanation {
                 Some(e) => format!("{}：{}", base, e),
@@ -853,5 +1577,6 @@ pub fn lower(doc: &Document, spec: &ComposeSpec) -> Result<Lowered, ContractErro
         note.push_str(&format!("；true_scale 组没给 h：{} 取 {} 内可容纳的最大高度 h={:.0}（要别的大小就给组里任一部件写 h）",
             t.names[*i], frame_name, h));
     }
-    Ok(Lowered { placed, note, superseded })
+    for n in &grip_notes { note.push_str(&format!("；{}", n)); }
+    Ok(Lowered { placed, note, superseded, records: spec.records.clone() })
 }

@@ -83,6 +83,7 @@ fn line(r: &mut Raster, a: (isize, isize), b: (isize, isize), c: [u8; 3]) {
 /// 把场景渲染成参考/预览图。图层顺序稳定，来源决定颜色。
 pub fn rasterize(doc: &Document, vp: Viewport, w: usize, h: usize) -> Raster {
     let mut r = Raster::new(w, h);
+    let tethers = motifs::tether::tethers(doc);
     for o in doc.visible_objects(ink_core::RenderPurpose::Delivery) {
         let c = origin_color(o.origin);
         let mut segs: Vec<((f64, f64), (f64, f64))> = Vec::new();
@@ -130,6 +131,7 @@ pub fn rasterize(doc: &Document, vp: Viewport, w: usize, h: usize) -> Raster {
                 let frame = motifs::Frame { x0: bbox.min_x, y0: bbox.min_y,
                                             x1: bbox.max_x, y1: bbox.max_y };
                 segs.extend(motifs::to_segments(&motifs::motif(label, &frame)));
+                for t in tethers.iter().filter(|t| t.holder == o.id) { segs.extend(t.rein_segments()); }
             }
         }
         for (a, b) in segs {
@@ -275,7 +277,9 @@ pub fn preview_svg(doc: &Document, vp: Viewport, cols: usize, rows: usize) -> St
         // 语义实例用 motif 的真实线段，不能用 bbox 两点画对角线
         let segs: Vec<((f64,f64),(f64,f64))> = if let Element::SemanticInstance { label, bbox, .. } = &o.element {
             let frame = motifs::Frame { x0: bbox.min_x, y0: bbox.min_y, x1: bbox.max_x, y1: bbox.max_y };
-            motifs::to_segments(&motifs::motif(label, &frame))
+            let mut segs = motifs::to_segments(&motifs::motif(label, &frame));
+            for t in motifs::tether::tethers(doc).iter().filter(|t| t.holder == o.id) { segs.extend(t.rein_segments()); }
+            segs
         } else {
             let pts = element_points(&o.element);
             pts.windows(2).map(|w| (w[0], w[1])).collect()

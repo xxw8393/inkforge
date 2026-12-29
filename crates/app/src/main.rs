@@ -347,7 +347,8 @@ fn main() -> Result<(), String> {
         Some("vectorize") => match (args.get(2), args.get(3)) {
             (Some(png), Some(name)) => {
                 let flag = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).map(|s| s.as_str());
-                let opt = library::trace_options(flag("--colors").and_then(|s| s.parse().ok()), flag("--class"), flag("--faces"),
+                let class = if args.iter().any(|a| a == "--human") { Some("human") } else { flag("--class") };
+                let opt = library::trace_options(flag("--colors").and_then(|s| s.parse().ok()), class, flag("--faces"),
                     args.iter().any(|a| a == "--no-shadow").then_some(false))?;
                 let (def, path) = library::vectorize(png, name, &opt, library::save_dir().as_deref())?;
                 println!("矢量化完成：「{}」{} 个部件{}", def.name, def.parts.len(),
@@ -355,7 +356,7 @@ fn main() -> Result<(), String> {
                 println!("{}", def.to_json());
                 Ok(())
             }
-            _ => Err("用法: inkforge vectorize <参考图.png> <模板名> [--colors N] [--class prop|character|...] [--faces right|left|front] [--no-shadow]".into()),
+            _ => Err("用法: inkforge vectorize <参考图.png> <模板名> [--colors N] [--class prop|character|human|...] [--human] [--faces right|left|front] [--no-shadow]".into()),
         },
         Some("demo") => demo(out).map(|_| ()),
         Some("validate") => validate(out),
@@ -498,7 +499,7 @@ fn main() -> Result<(), String> {
                       inkforge repl       交互画布\n  \
                       inkforge run FILE   执行外部 provider 产出的命令批次\n  \
                       inkforge motifs [NAME]  模板库摘要 / 单个模板 JSON\n  \
-                      inkforge vectorize PNG NAME  参考图矢量化为新模板（需 skia）\n  \
+                      inkforge vectorize PNG NAME  参考图矢量化为新模板（需 skia；--human 识别四肢并绑定人体骨架）\n  \
                       inkforge preview LABEL... [--true-scale]  模板并排预览（如 \"毛驴(pose=head_down)\"；--true-scale 按标称身高同比例）\n  \
                       inkforge bake [--out DIR]  预置模板烘焙成品：独立 JSON + 缩略图 + 同比例总览（默认 motifs/成品/）\n  \
                       inkforge hull [NAME]  水密放样船壳 → STEP / STL / OBJ + orbit 视图（默认 lifeboat_hull_loft）\n  \

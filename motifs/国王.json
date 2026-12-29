@@ -1,0 +1,22 @@
+{
+ "name": "国王",
+ "match": [
+  "国王",
+  "苏丹"
+ ],
+ "height": 1.8,
+ "base": "阿里巴巴",
+ "figure": {
+  "hat": "crown",
+  "facial": "long",
+  "outfit": "robe",
+  "build": "fat",
+  "face": "round"
+ },
+ "palette": {
+  "primary": "#6b2d7a",
+  "secondary": "#f1e6c8",
+  "accent": "#c0392b",
+  "hair": "#8d8580"
+ }
+}

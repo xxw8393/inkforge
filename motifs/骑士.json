@@ -1,0 +1,23 @@
+{
+ "name": "骑士",
+ "match": [
+  "骑士",
+  "武士",
+  "士兵"
+ ],
+ "height": 1.85,
+ "base": "阿里巴巴",
+ "figure": {
+  "hat": "helmet",
+  "outfit": "armor",
+  "build": "strong",
+  "facial": "none",
+  "face": "square"
+ },
+ "palette": {
+  "primary": "#2f5d8a",
+  "metal": "#aab4c0",
+  "secondary": "#33404f",
+  "accent": "#b23a3a"
+ }
+}

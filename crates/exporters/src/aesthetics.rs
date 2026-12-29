@@ -57,6 +57,8 @@ fn ramp(x: f64, lo: f64, hi: f64) -> f64 { ((x - lo) / (hi - lo)).clamp(0.0, 1.0
 fn collect(doc: &Document, ops: &[DisplayOp]) -> Vec<Obj> {
     let names: HashMap<Id, &str> = doc.names.iter().map(|(n, id)| (*id, n.as_str())).collect();
     let mut op_box: HashMap<Id, BBox> = HashMap::new();
+    let tethers = motifs::tether::tethers(doc);
+    let acts = motifs::tether::acts(doc);
     for op in ops.iter().filter(|o| !o.is_text()) {
         let b = op.bbox();
         op_box.entry(op.id).and_modify(|u| {
@@ -75,7 +77,8 @@ fn collect(doc: &Document, ops: &[DisplayOp]) -> Vec<Obj> {
             e => (*op_box.get(&o.id)?, e.kind().to_string()),
         };
         let class = match &o.element { Element::SemanticInstance { label, .. } => motifs::class(label), _ => None };
-        let floating = class == Some(motifs::Class::Floating);
+        let floating = class == Some(motifs::Class::Floating) || tethers.iter().any(|t| !t.lead && t.target == o.id)
+            || acts.iter().any(|a| a.a == o.id && a.carries());
         let character = class == Some(motifs::Class::Character);
         let name = names.get(&o.id).map(|s| s.to_string()).unwrap_or_else(|| format!("{}#{}", label, o.id));
         let placeholder = match &o.element { Element::SemanticInstance { label, .. } => Some(motifs::is_placeholder(label)), _ => None };
@@ -172,8 +175,13 @@ pub fn evaluate_focus(doc: &Document, ops: &[DisplayOp], vp: BBox, raster: Optio
 
     // 4. 相切：两个前景轮廓恰好擦边（0~3px）会制造视觉紧张，要么明确重叠要么拉开
     let mut tangent = Vec::new();
+    let tethers = motifs::tether::tethers(doc);
+    let acts = motifs::tether::acts(doc);
     for i in 0..subj.len() {
         for j in (i + 1)..subj.len() {
+            let (p, q) = (subj[i].id, subj[j].id);
+            if tethers.iter().any(|t| (t.holder == p && t.target == q) || (t.holder == q && t.target == p)) { continue; }
+            if acts.iter().any(|a| (a.a == p && a.b == q) || (a.a == q && a.b == p)) { continue; }
             let (a, b) = (&subj[i].bbox, &subj[j].bbox);
             let gx = (a.min_x.max(b.min_x) - a.max_x.min(b.max_x)).max(0.0);
             let gy = (a.min_y.max(b.min_y) - a.max_y.min(b.max_y)).max(0.0);

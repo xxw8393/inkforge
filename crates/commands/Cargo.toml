@@ -8,3 +8,4 @@ license.workspace = true
 ink-core = { path = "../ink-core" }
 kernels = { path = "../kernels" }
 motifs = { path = "../motifs" }
+exporters = { path = "../exporters" }

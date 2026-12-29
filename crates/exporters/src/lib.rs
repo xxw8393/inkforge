@@ -32,7 +32,8 @@ pub fn svg_themed(doc: &Document, theme: Theme, include_text: bool) -> String {
         Theme::Delivery => RenderPurpose::Delivery,
         Theme::Diagnostic => RenderPurpose::Diagnostic,
     };
-    let ops = ir::build_display_list(doc, theme, purpose, include_text);
+    let mut ops = ir::build_display_list(doc, theme, purpose, include_text);
+    style::apply_current_style(&mut ops);
     let vp = ir::compute_viewport(doc, 20.0);
     ir::svg_from_ir(&ops, vp, include_text)
 }
@@ -93,9 +94,23 @@ pub fn scene_json(doc: &Document) -> String {
                  o.origin, o.confidence, o.locked, o.paint.is_some(),
                  o.source_strokes.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","),
                  esc(&o.explanation), if i + 1 < ids.len() { "," } else { "" }).unwrap();
+        if !doc.relations.is_empty() {
+            if let ink_core::Element::SemanticInstance { label, bbox, .. } = &o.element {
+                let name = doc.names.iter().find(|(_, v)| *v == id).map(|(n, _)| n.as_str()).unwrap_or("");
+                let end = s.len() - if i + 1 < ids.len() { 3 } else { 2 };
+                s.insert_str(end, &format!(", \"name\": \"{}\", \"label\": \"{}\", \"bbox\": [{}, {}, {}, {}]", esc(name), esc(label), f(bbox.min_x), f(bbox.min_y), f(bbox.max_x), f(bbox.max_y)));
+            }
+        }
         let _ = Origin::Geometric;
     }
     writeln!(s, "  ],").unwrap();
+    if !doc.relations.is_empty() {
+        writeln!(s, "  \"relations\": [").unwrap();
+        for (i, r) in doc.relations.iter().enumerate() {
+            writeln!(s, "    {{\"tag\": \"{}\", \"rel\": {}}}{}", esc(&r.tag), r.json, if i + 1 < doc.relations.len() { "," } else { "" }).unwrap();
+        }
+        writeln!(s, "  ],").unwrap();
+    }
     writeln!(s, "  \"audit\": [").unwrap();
     for (i, a) in doc.audit.iter().enumerate() {
         writeln!(s, "    {{\"revision\": {}, \"request_id\": \"{}\", \"action\": \"{}\", \"actor\": \"{}\", \"ok\": {}}}{}",
