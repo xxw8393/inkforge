@@ -26,6 +26,7 @@ pub enum Shape {
 mod assets;
 mod def;
 pub mod tether;
+pub mod photo;
 pub mod trace;
 pub use def::{
     check_params, class_name, color_value, default_palette, file_stem, find, is_builtin, lint, unknown_transform_slots, xform_shape, library, check_spec, flatten, has_overlays, height_of, posed_height, is_riggable, is_rigged, rig_point, facing_dir, grip_pose_for, has_data_pose, action_names, load_dir, mentioned, normalize_d, parse_spec_card, spec_report, register, resolve, restore_user, split_label,

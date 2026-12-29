@@ -1,6 +1,7 @@
 //! geom-snap: 零模型热路径。纯数学、确定性、可复现、无 FFI、无网络。
 //! 全部阈值集中配置，便于用固定测试集做召回率/规整度验收。
 
+pub mod fit;
 use ink_core::{BBox, Element, Point};
 
 pub const RESAMPLE_N: usize = 64;

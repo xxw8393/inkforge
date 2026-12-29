@@ -214,3 +214,51 @@ MCP 工具：`inkforge_prompt`（参数 `kind`: `"manifest" | "plan" | "critique
 - **hold / lead**：`hand` 取 left / right / hand_l / hand_r；省略时第二条自动用另一只手。两个人之间的 lead 是牵手。
 - **召回**：`recalled_motifs` 里 `rig=human` 为可摆动作的人物，`grip=hand` 为可直接持握的道具。
 - **评审**：意图里的拿、骑、坐、靠、递、抱、追、对峙、指向没有对应关系时计入 intent，并给出 relayout 写法。
+
+## 18. 追加：草图解释单（仍属 `inkforge-ir-v2`，向后兼容）
+
+> **日期**：2026-12-29 · **锚定**：`main` / `505e0b205f6e`（dirty） · **真源**：`crates/providers/src/refine_prompt.rs`、`crates/draft/src/compile.rs`、`crates/commands/src/{compose,act}.rs`、`crates/app/src/{refine,serve}.rs` · 设计见设计文档 §16.19
+
+- **Prompt**：`inkforge prompt refine` 导出 `REFINE_SYSTEM_PROMPT`。`CurlProvider::refine` 只要求 JSON 对象。其余提示词不变。
+- **解释单**：`{items, accept?, relations?, scale?, dims?, extra?, motifs?}`，字段以提示词和 `examples/draft/*.plan.json` 为准。条目用 `use` 引用 `gN`/`pN`，`as` 取 keep/place/trace/guide/ignore。
+- **解释单专有关系**：`horizontal` `vertical` `parallel` `perpendicular` `equal_length` `coincident` `length` `touch`；`symmetric` 可写 `about`。
+- **compose 部件可选字段**：`shape:"geometry"` + `geometry`（同 `add_object` 的几何写法）、`source_strokes`、`supersedes`、`origin`、`confidence`、`fixed`。
+- **互动关系可选字段**：`keep_gap:true` 让有间距的互动保持原站位。
+- **MCP**：`inkforge_draft{ink|path, intent?, full?}` 返回摘要 `state` 与规则 `rules`；`inkforge_refine{plan?, intent?, labels?, ink|path?, replace?}` 成功后替换当前场景（可撤销），失败返回 `rejected` 或 `check.failures`。
+
+### 18.1 追加：地形描形与尺寸数值
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`crates/providers/src/refine_prompt.rs`、`crates/draft/src/{numbers,terrain}.rs`、`crates/app/src/refine.rs`
+
+- CLI `refine` 调用模型时，若模型把地形模板 `place` 到已画出的轮廓上，引擎可把该条目改写成 `trace`，写入 `plan.json`，并用可选字段 `instead_of` 记下被替代的模板名，供意图核对。直接提交的解释单不改写。
+- 尺寸免查也认意图里的汉字数字和全角数字；解释单里仍写数值。
+
+### 18.2 追加：本地画布接口
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`crates/app/src/{studio.rs,studio.html}`
+
+`GET /api/info`；`POST /api/draft{ink}`；`POST /api/refine{ink, intent?, labels?:[{strokes, value}], offline?}`，`value` 写法同 `--label`。接口只服务于自带页面，提示词不变。
+
+### 18.3 追加：照片素材接口
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`crates/motifs/src/photo.rs`、`crates/app/src/{photo.rs,cutout.swift,studio_photo.js}`
+
+`/api/info` 的模板项增加 `mine`。新增 `POST /api/photo/cut{w,h,rgba,mode?}`、`/api/photo/build{id,mask?,colors?,simplify?,outline?,shadow?,class?}`、`/api/photo/save{draft,name,aliases?,class?,faces?,height?,palette?}`、`/api/motif{label}`。像素和蒙版用 base64；名称冲突返回 409，会话过期返回 410。实例微调用既有的 `名字(mirror=1, rotate=15)` 写法，提示词不变。
+
+## 19. 追加：零件工作台接口
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`crates/partcad/`、`crates/app/src/{part.rs,part.html,part.js}`
+
+`GET /part`、`GET /api/part/info`；`POST /api/part/{cut,trace,recognize,build,apply,scale,confirm,assist,export,save}`，除输入类外都带 `part`。`assist` 无模型时补全退回规则，带 `ask` 的修改返回 503。模型输出 `{name?,summary,kind?,ops:[{op:"set"|"add"|"del",…}]}`，由 `partcad::ops` 逐条校验；提示词在 `crates/app/src/part.rs`，`CurlProvider::ask_json` 可附带一张图。与 `inkforge-ir-v2` 无关。
+
+### 19.1 追加：六面照片接口
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`crates/partcad/src/views.rs`、`crates/app/src/{part.rs,part-views.js}`
+
+`GET /views`。`POST /api/part/cut` 带 `views:true`；`POST /api/part/look{id,at?,coin?,pick?,sens?}` 返回 `coin`、`coins`、`shapes`、`marks`；`POST /api/part/fuse{views:[{name,shapes,marks,k?,q?,flip?}],kind?}` 返回 `part`、`notes`、`turns`。`build` 的面增加 `lateral`。`assist` 带 `multi:true` 时附图按多面拼图理解，提示词增加 `cross` 特征。
+
+### 19.2 追加：模型阅读入口
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`LLM_Context.md`、`crates/app/src/part.rs`
+
+二维绘制协议仍以 `inkforge-ir-v2` 为准。零件补全提示词不在本协议里，真源是 `part.rs`。其他模型建立项目上下文时先读仓库根目录 `LLM_Context.md`，接口细节仍以本文 §18–§19 和代码为准。

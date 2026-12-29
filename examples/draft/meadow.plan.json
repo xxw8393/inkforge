@@ -1,0 +1,8 @@
+{"items":[
+  {"use":["g3"],"as":"keep","name":"地面","paint":{"stroke":"#8b6b43"}},
+  {"use":["g1"],"as":"place","name":"人","motif":"阿里巴巴(pose=walk)"},
+  {"use":["g2"],"as":"place","name":"驴","motif":"毛驴(facing=left)"},
+  {"use":["g4"],"as":"trace","name":"山","close":"bottom","layer":"background","paint":{"fill":"#9db0c4"},
+   "details":[{"shape":"curve","points":[[0.68,0.08],[0.62,0.35],[0.7,0.6]],"paint":{"stroke":"#6f849b"}}]}
+ ],
+ "accept":["c1","c3"]}

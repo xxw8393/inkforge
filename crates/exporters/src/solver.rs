@@ -141,7 +141,7 @@ impl ConstraintGraph {
                         let err = dx.hypot(dy);
                         if err > max_residual { max_residual = err; }
                         let (wa, wb) = weights(na.fixed, nb.fixed);
-                        if let Some(n) = self.nodes.get_mut(a) { n.x -= dx * wa; n.y -= dy * wa; }
+                        if let Some(n) = self.nodes.get_mut(a) { n.x += dx * wa; n.y -= dy * wa; }
                         if let Some(n) = self.nodes.get_mut(b) { n.x += dx * wb; n.y += dy * wb; }
                     }
                 }

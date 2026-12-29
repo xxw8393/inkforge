@@ -1,0 +1,11 @@
+[package]
+name = "partcad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ink-core = { path = "../ink-core" }
+geom-snap = { path = "../geom-snap" }
+kernels = { path = "../kernels" }
+motifs = { path = "../motifs" }

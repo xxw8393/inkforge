@@ -99,6 +99,34 @@ pub fn save_json(dir: &Path, name: &str, json: &str) -> Result<PathBuf, String> 
     Ok(p)
 }
 
+pub fn is_mine(name: &str) -> bool { !motifs::is_builtin(name) && sources().lock().unwrap().get(name) == Some(&"user") }
+
+/// 只新建，不覆盖已有文件
+pub fn save_new(dir: &Path, name: &str, json: &str) -> Result<PathBuf, (u16, String)> {
+    use std::io::Write;
+    let io = |e: std::io::Error| (500, format!("写模板失败：{}", e));
+    std::fs::create_dir_all(dir).map_err(io)?;
+    let p = dir.join(format!("{}.json", motifs::file_stem(name)));
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&p)
+        .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { (409, format!("模板库里已有「{}」的文件，换一个名字", name)) } else { io(e) })?;
+    if let Err(e) = f.write_all(json.as_bytes()) { let _ = std::fs::remove_file(&p); return Err(io(e)); }
+    sources().lock().unwrap().insert(name.to_string(), "user");
+    Ok(p)
+}
+
+/// 单个模板的 SVG，内容居中
+pub fn svg_of(label: &str) -> Result<String, String> {
+    let c = motifs::content_bbox(label, &motifs::Frame { x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 }).unwrap_or([0.0, 0.0, 1.0, 1.0]);
+    let (w, h) = ((c[2] - c[0]).max(1e-3), (c[3] - c[1]).max(1e-3));
+    let s = 200.0 / w.max(h);
+    let (x, y) = (120.0 - (c[0] + w / 2.0) * s, 116.0 - (c[1] + h / 2.0) * s);
+    let batch = format!("{{\"request_id\":\"motif-preview\",\"revision\":0,\"commands\":[{{\"op\":\"viewport\",\"bbox\":[0,0,240,240]}},{{\"op\":\"layer\",\"action\":\"hide\",\"name\":\"default\"}},{{\"op\":\"layer\",\"action\":\"add\",\"name\":\"预览\",\"role\":\"foreground\"}},{{\"op\":\"add_object\",\"shape\":\"semantic_instance\",\"label\":{},\"bbox\":{{\"min_x\":{},\"min_y\":{},\"max_x\":{},\"max_y\":{}}},\"layer\":\"预览\",\"origin\":\"user_specified\",\"confidence\":1,\"locked\":false,\"explanation\":\"模板预览\"}}]}}", quote(label), x, y, x + s, y + s);
+    let mut doc = ink_core::Document::new();
+    let b = commands::Batch::from_json(&batch).map_err(|e| e.to_string())?;
+    commands::Executor { actor: "motif-preview".into() }.apply(&mut doc, &b).map_err(|e| e.to_string())?;
+    Ok(exporters::svg(&doc))
+}
+
 /// 把 `after` 里相对 `before` 新增或改动的模板落盘，返回写出的路径。
 pub fn save_changed(dir: Option<&Path>, before: &[(String, String)], after: &[(String, String)]) -> Vec<String> {
     let Some(dir) = dir else { return Vec::new() };
@@ -210,13 +238,13 @@ fn fit_cell(label: &str, x: f64, y: f64, cell: f64) -> (f64, f64, f64) {
 }
 
 #[cfg(feature = "resvg")]
-fn render_png(doc: &ink_core::Document, w: u32, h: u32, vp: evidence::Viewport) -> Result<Vec<u8>, String> {
+pub(crate) fn render_png(doc: &ink_core::Document, w: u32, h: u32, vp: evidence::Viewport) -> Result<Vec<u8>, String> {
     let rgba = render::resvg::render_svg_text(&exporters::svg(doc), w, h, &vp)?;
     render::resvg::encode_png(&rgba, w, h)
 }
 
 #[cfg(not(feature = "resvg"))]
-fn render_png(doc: &ink_core::Document, w: u32, h: u32, vp: evidence::Viewport) -> Result<Vec<u8>, String> {
+pub(crate) fn render_png(doc: &ink_core::Document, w: u32, h: u32, vp: evidence::Viewport) -> Result<Vec<u8>, String> {
     match render::backend().render(doc, vp, &render::RenderOptions { width: w, height: h, ..Default::default() })? {
         render::RenderOutput::Png(b) => Ok(b),
         render::RenderOutput::Ppm(_) => Err("当前渲染后端不出 PNG：用 --features resvg（或 full）构建".into()),

@@ -9,6 +9,7 @@
 
 ## 能做什么
 
+- **草图驱动**：先画草图定下位置、大小和轮廓，模型只说明每部分是什么、怎么处理，内核落图并检查成品没有偏离草图。
 - **关系构图**：模型只声明“人站在地上、马在人右边、按真实身高成比例”，内核求解坐标。冲突整批拒绝并点名冲突的关系，落地后的关系持久保存，后续编辑破坏关系会被拦下。
 - **语义模板**：人物、动物、道具都是 0..1 坐标下的 JSON 模板，可以派生、带姿态、按一行口令调整，也可以由模型现场画、由参考图矢量化。
 - **质量闭环**：6 项硬门禁（降级、种子泄漏、文字碰撞、重复、等比畸变、WCAG 对比度）加 10 项视觉评估，结果回灌给评审模型，驱动 critic 循环。
@@ -32,7 +33,9 @@ INKFORGE_OUT=output ./target/debug/inkforge serve < examples/test-compose-scene.
 INKFORGE_INTENT="在背景区画阿里巴巴牵着一匹马，旁边站着一头骆驼，按真实身高比例" ./target/debug/inkforge deliver
 ```
 
-`inkforge help` 列出全部子命令；作为 MCP 服务时运行 `inkforge serve`，工具包括 `inkforge_apply` / `inkforge_render` / `inkforge_inspect` / `inkforge_verify` / `inkforge_motifs` / `inkforge_motif_preview` / `inkforge_vectorize` / `inkforge_deliver` 等。
+`inkforge help` 列出全部子命令；作为 MCP 服务时运行 `inkforge serve`，工具包括 `inkforge_apply` / `inkforge_render` / `inkforge_inspect` / `inkforge_verify` / `inkforge_motifs` / `inkforge_motif_preview` / `inkforge_vectorize` / `inkforge_deliver` / `inkforge_draft` / `inkforge_refine` 等。
+
+给其他模型或新会话的项目总览见 [LLM_Context.md](LLM_Context.md)，编码约定见 [AGENTS.md](AGENTS.md)。
 
 ### 接本地模型
 
@@ -42,6 +45,29 @@ INKFORGE_INTENT="在背景区画阿里巴巴牵着一匹马，旁边站着一头
 | Windows / Linux | Ollama `127.0.0.1:11434` | 模型名通过 `/v1/models` 自动发现 |
 
 可用 `INKFORGE_ENDPOINT` / `INKFORGE_MODEL` / `INKFORGE_API_KEY` / `INKFORGE_TIMEOUT` 覆盖。服务不可用时自动降级，`deliver` 报告会写明实际用的后端，每轮模型程序（含被拒绝的）写入 `output/deliver-programs.txt`。
+
+## 草图驱动生成
+
+运行 `./target/debug/inkforge studio` 打开本地画布，画完填一句意图即可生成，点选某一部分可以指定它是什么。每次结果连同笔迹存在 `output/studio/`。“从照片创建素材”会把照片里的物体抠出并存成模板（`~/.inkforge/motifs/`），之后可反复放进画面并翻转、旋转、换色。智能抠图需要 macOS 14 以上和 Xcode 命令行工具，其他环境按纯色背景处理。
+
+画布顶栏的“做零件”从照片或草图生成可打印的零件，尺寸可调，本地模型帮忙补全，导出的 STL 存在 `output/parts/`。也可以用 `./target/debug/inkforge part 草图.json --size 100 --out 零件.stl`。
+
+有多面照片时点画布顶栏的“六面建模”，打开独立页 `/views`。按前、后、左、右、上、底逐格上传，每张正对，旁边放同一枚圆形参照物（默认一元硬币，25 毫米）。建议六张，最少两个不同方向。合成后进入零件编辑界面，可改参数并导出 STL。拍摄与合成限制见[参数化零件工作台设计](docs/参数化零件工作台设计.md) §11；改这条链路见技能 [inkforge-partcad](.cursor/skills/inkforge-partcad/SKILL.md)。
+
+也可以在命令行分步执行：
+
+```bash
+./target/debug/inkforge canvas                      # 生成手绘画布，画完导出 ink.json
+./target/debug/inkforge draft ink.json              # 看分组编号 g1… 和图元编号 p1…
+./target/debug/inkforge refine ink.json --intent "阿里巴巴站在钢平台上，指着右边的宝箱" \
+  --label g1=阿里巴巴 --label g2=keep:平台          # --label 可选，钉死某一部分
+# 样例回放，不调用模型
+./target/debug/inkforge refine examples/draft/plate.ink.json --plan examples/draft/plate.plan.json
+```
+
+模型输出解释单：角色和道具用 `place` 放模板，工程几何用 `keep` 保留并加约束和尺寸，山河地形用 `trace` 沿笔迹描形（想用地形模板就加 `--label g4=大山`）。产物 `refined.svg/.png/.dxf`、`plan.json` 和 `refine-report.txt` 写在输出目录。加 `--offline` 或模型不可用时由本地解释器处理。完整写法见 `inkforge prompt refine` 和[设计文档](docs/草图底稿驱动生成设计.md)。
+
+![草图驱动的混合场景](output/exp-refine-platform.png)
 
 ## 关系构图
 
@@ -111,10 +137,11 @@ INKFORGE_INTENT="在背景区画阿里巴巴牵着一匹马，旁边站着一头
 | 模板（总览 / 参数 / 矢量化 / 快速调整） | `examples/test-motif-{gallery,params,trace,tuning}.jsonl` | — |
 
 ```bash
-cargo test --workspace                     # 单元与集成测试
-cargo test -p render --features resvg      # resvg 黄金回归
+cargo test --workspace --offline --features full   # 全量（本轮 294 通过）
+cargo test --workspace                             # 不含 skia / resvg
+cargo test -p render --features resvg              # resvg 黄金回归
 cargo test -p render --features skia
-cargo test -p inkforge --features full     # 含成品过期检测
+cargo test -p inkforge --features full             # 含成品过期检测
 ```
 
 改动渲染或模板时，用空用户库和空预置目录回放全部示例，对比产物是否逐字节一致：
@@ -140,17 +167,24 @@ done
 | `providers` | 模型接入（omlx / Ollama / 离线）、版本化 Prompt、critic 循环 |
 | `evidence` | 执行后回看：软件光栅化、量化 measure、diff 热力图 |
 | `recognizers` / `geom-snap` / `grouping` | 文字 / 图形 / 工程识别路由、零模型几何规整、笔画分组 |
-| `app` | CLI 与 MCP stdio 服务、模板库目录、`deliver` 流程 |
+| `partcad` | 参数化打印零件：分层实体内核、形状识别、修改校验、六面照片合成 |
+| `draft` | 草图底稿、候选关系、解释单编译、约束与偏离检查、本地解释 |
+| `app` | CLI 与 MCP stdio 服务、模板库目录、`deliver` 与 `refine` 流程 |
 
 其他目录：`motifs/` 工程预置模板与成品，`examples/` 回放用测试题，`tools/` 示例生成与 Prompt 对照实验脚本，`output/` 文档引用的效果图与标准产物。
 
 ## 文档
 
+- [模型速览](LLM_Context.md)：给其他模型的项目总览
+- [编码约定](AGENTS.md)
 - [变更记录](CHANGELOG.md)
 - [技术设计文档](docs/InkForge技术设计文档.md)：架构、各项设计与实验记录（只追加）
+- [草图底稿驱动生成设计](docs/草图底稿驱动生成设计.md)
+- [参数化零件工作台设计](docs/参数化零件工作台设计.md)
 - [LLM 交互协议与离线 Prompt](docs/LLM交互协议与离线Prompt.md)
 - [文档体系与维护规范](docs/文档体系与维护规范.md)
 - [测试图质量收口报告](docs/测试图质量收口报告.md) · [渲染后端方案](docs/渲染后端方案.md) · [Canvas 能力与渲染后端定位](docs/Canvas能力与渲染后端定位.md)
+- 项目技能：`.cursor/skills/inkforge-motif-tuning`、`.cursor/skills/inkforge-partcad`
 
 ## 许可
 

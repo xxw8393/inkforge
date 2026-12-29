@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>InkForge 零件工作台</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{--ink:#1c1917;--mute:#78716c;--line:#e7e5e4;--bg:#f5f4f1;--acc:#c2410c;--soft:#fff1e8;--softline:#fdba74}
+html,body{height:100%}
+body{margin:0;font:13.5px/1.45 -apple-system,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select,.btn{border:1px solid #d6d3d1;background:#fff;border-radius:7px;padding:4px 10px;cursor:pointer;white-space:nowrap;text-decoration:none;color:inherit}
+button:hover:not(:disabled),.btn:hover{border-color:#a8a29e}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,.btn:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.primary:hover:not(:disabled){background:#9a3412}
+button.sm{padding:1px 8px;font-size:12.5px}
+button.ic{border-color:transparent;background:none;padding:0 5px;color:var(--mute)}button.ic:hover{color:var(--ink);background:var(--bg)}
+input[type=text],input[type=number],textarea{width:100%;min-width:0;border:1px solid #d6d3d1;border-radius:7px;padding:4px 7px;outline:none;background:#fff}
+input:focus,textarea:focus{border-color:var(--acc)!important}
+input[type=range],input[type=checkbox]{accent-color:var(--acc)}
+header{display:flex;align-items:center;gap:8px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1{font-size:16px;margin:0 8px 0 0}
+#name{width:170px}
+.seg{display:inline-flex}.seg button{border-radius:0;margin-left:-1px}.seg button:first-child{border-radius:7px 0 0 7px;margin:0}.seg button:last-child{border-radius:0 7px 7px 0}
+.grow{flex:1}
+main{flex:1;min-height:0;display:grid;grid-template-columns:270px 1fr 330px}
+aside{background:#fff;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:16px}
+#left{border-right:1px solid var(--line)}#right{border-left:1px solid var(--line)}
+aside>*{flex:none}aside>section:empty{display:none}
+h2{font-size:13px;margin:0 0 8px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:6px;color:#44403c}
+h2 small{font-weight:400;color:var(--mute)}
+.hint{color:var(--mute);font-size:12.5px;margin:6px 0 0}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row+.row,.row.gap{margin-top:8px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+#stage{position:relative;min-width:0;min-height:0;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#gl{cursor:grab}#gl.drag{cursor:grabbing}
+#bar{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
+#bar>*{pointer-events:auto}
+#bar label{display:flex;gap:6px;align-items:center;background:#fffc;border-radius:7px;padding:3px 8px;font-size:12.5px}
+#size{position:absolute;left:14px;bottom:58px;color:#57534e;font-size:12.5px;pointer-events:none;background:#fffa;padding:1px 6px;border-radius:5px}
+#askbar{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;width:min(620px,calc(100% - 28px));display:flex;gap:6px;box-shadow:0 4px 16px #0001;border-radius:9px}
+#askbar input{padding:7px 11px;border-radius:9px}
+#err{position:absolute;left:50%;transform:translateX(-50%);top:54px;max-width:80%;background:#fef2f2;color:#991b1b;border:1px solid #fecaca;padding:7px 12px;border-radius:8px}
+#busy{position:absolute;inset:0;background:#ffffffb0;display:flex;align-items:center;justify-content:center;gap:10px;z-index:3}
+.spin{width:22px;height:22px;border:3px solid #fed7aa;border-top-color:var(--acc);border-radius:50%;animation:r .8s linear infinite}@keyframes r{to{transform:rotate(360deg)}}
+#toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#292524;color:#fff;padding:8px 14px;border-radius:8px;z-index:20;max-width:80vw;pointer-events:none}
+ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+ul.list li{display:flex;align-items:center;border:1px solid transparent;border-radius:7px}
+ul.list li:hover{background:var(--bg)}ul.list li.sel{background:var(--soft);border-color:var(--softline)}
+ul.list li.off .pick{opacity:.45;text-decoration:line-through}
+ul.list .pick{flex:1;min-width:0;border:0;background:none;text-align:left;padding:5px 8px;overflow:hidden;text-overflow:ellipsis}
+ul.list .pick small{color:var(--mute);margin-left:6px}
+.f{display:grid;grid-template-columns:84px 1fr 22px;gap:6px;align-items:center;margin-bottom:5px}
+.f label{color:#57534e;font-size:12.5px;overflow-wrap:anywhere}.f select{width:100%}
+.f .wrap{position:relative;min-width:0}.f .ev{position:absolute;right:7px;top:5px;font-size:12px;color:var(--mute);pointer-events:none;background:#fff;padding-left:3px}
+.tag{width:22px;height:22px;border-radius:11px;border:0;padding:0;font-size:11px;line-height:22px;text-align:center}
+.tag.measured{background:#dbeafe;color:#1d4ed8}.tag.default{background:#e7e5e4;color:#57534e}.tag.model{background:#fef3c7;color:#b45309;font-weight:700}.tag.user{background:#dcfce7;color:#15803d}
+.f.guess input,.f.guess select{border-color:#f59e0b;background:#fffbeb}
+.why{grid-column:2/4;font-size:12px;color:#92400e;margin-top:-3px}
+.legend{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--mute)}.legend .tag{display:inline-block;width:18px;height:18px;line-height:18px;margin-right:2px}
+.prm{display:grid;grid-template-columns:auto 1fr 1fr auto;gap:4px;align-items:center;margin-bottom:5px}.prm input{padding:3px 5px}
+details{margin:6px 0}summary{cursor:pointer;color:#57534e;margin-bottom:6px}
+.issue{display:block;width:100%;text-align:left;white-space:normal;margin-bottom:5px;font-size:12.5px;border:0;padding:6px 9px;background:#fffbeb;color:#92400e}
+.issue.block{background:#fef2f2;color:#991b1b}.good{color:#166534;background:#f0fdf4;padding:6px 9px;border-radius:7px;font-size:12.5px}
+.card{border:1px solid var(--line);border-radius:9px;padding:10px;background:#fafaf9}.card.hot{border-color:var(--softline);background:#fffaf6}
+.tip{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:5px 0;border-top:1px solid var(--line);font-size:12.5px}.tip:first-of-type{border:0}
+.tip small{display:block;color:var(--mute)}
+table.pts{border-collapse:collapse;width:100%}table.pts td{padding:1px 2px}table.pts input{padding:1px 4px!important}table.pts th{font-weight:400;color:var(--mute);font-size:12px}
+#start{flex:1;overflow:auto;padding:48px 24px;display:none;flex-direction:column;align-items:center;gap:22px}
+body.home #start{display:flex}body.home main,body.home .work{display:none}
+#start h3{font-size:22px;margin:0}#start p{margin:0;color:var(--mute)}
+.big{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}.big button{width:200px;padding:20px;font-size:16px;font-weight:600;white-space:normal;border-radius:12px}.big small{display:block;font-weight:400;font-size:12.5px;color:var(--mute);margin-top:6px}
+#start .chips{justify-content:center;max-width:720px}
+dialog{border:0;border-radius:14px;padding:0;width:min(1100px,96vw);max-height:95vh;color:var(--ink);box-shadow:0 20px 60px #0004}dialog.small{width:min(460px,94vw)}
+dialog::backdrop{background:#1c191780}
+.dh{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);font-size:16px;font-weight:600}.dh button{font-size:22px;line-height:1}
+.db{padding:16px 18px}
+.dw{display:grid;grid-template-columns:1fr 270px;gap:16px}
+.dbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+.dstage{position:relative;height:62vh;background:var(--bg);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.dstage canvas{max-width:100%;max-height:100%;touch-action:none;cursor:crosshair;background:#fff}
+.dwait{position:absolute;inset:0;background:#ffffffb8;display:flex;gap:10px;align-items:center;justify-content:center}
+.side{display:flex;flex-direction:column;gap:12px}.side select,.side .primary{width:100%}.side .primary{padding:9px}.side input[type=range]{width:100%}
+.msg{padding:7px 10px;border-radius:7px;font-size:12.5px;background:#fffbeb;color:#92400e;white-space:pre-line}.msg.err{background:#fef2f2;color:#991b1b}
+#drop{border:2px dashed #d6d3d1;border-radius:12px;padding:60px 20px;text-align:center;color:var(--mute)}#drop.over{border-color:var(--acc);background:var(--soft)}#drop .row{justify-content:center;margin-top:14px}
+#vEdit{display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line);padding-bottom:12px}
+#dViews{width:min(1280px,98vw)}#dViews .db{padding:14px 20px 18px}
+#vIntro{display:flex;gap:18px;flex-wrap:wrap;color:#57534e;margin:0 0 12px;padding:0;list-style:none;counter-reset:s}#vIntro li{counter-increment:s}#vIntro li::before{content:counter(s);display:inline-block;width:19px;height:19px;line-height:19px;border-radius:10px;background:var(--soft);color:var(--acc);text-align:center;font-size:12px;font-weight:600;margin-right:6px}
+#vGrid{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,minmax(250px,31vh));gap:12px}
+.slot{border:1.5px dashed #cfcac6;border-radius:12px;background:#fafaf9;position:relative;min-width:0;min-height:0;padding:10px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;white-space:normal;color:#44403c}
+.slot:hover:not(:disabled),.slot.over{border-color:var(--acc);background:#fffaf6}.slot.next{border-color:var(--acc);background:var(--soft)}
+.slot svg{flex:1;min-height:0;max-height:170px;width:100%}.slot strong{font-size:15px;color:var(--ink)}.slot small{font-size:12.5px;color:var(--mute)}.slot em{font-style:normal;color:var(--acc);font-weight:600;margin-top:2px}
+.slot.full{border:2px solid var(--line);background:#292524;padding:0}.slot.full:hover{border-color:#a8a29e}
+.slot canvas{width:100%;height:100%;object-fit:contain}.slot b{position:absolute;left:8px;top:8px;background:#fffe;color:var(--ink);padding:1px 8px;border-radius:5px;font-size:12.5px}
+.slot i{position:absolute;left:8px;bottom:8px;font-style:normal;background:#fffe;color:#292524;padding:0 7px;border-radius:5px;font-size:12px}.slot i.warn{background:#fef3c7;color:#92400e}
+#vOne .dstage{padding:26px}#vOne .dstage .edge{position:absolute;font-size:12px;color:var(--mute)}
+.edge.t{top:5px}.edge.b{bottom:5px}.edge.l{left:6px;writing-mode:vertical-rl}.edge.r{right:6px;writing-mode:vertical-rl}
+#vTips{margin:0;padding-left:18px;color:#57534e;font-size:12.5px}#vTips li{margin-bottom:4px}
+body.views #dViews{position:fixed;inset:0;margin:0;width:100vw;max-width:none;height:100vh;max-height:none;border-radius:0;box-shadow:none}
+body.views #dViews .dh{padding:12px 20px}body.views #dViews .dh [data-x]{display:none}#vHome{display:none;font-size:13.5px;font-weight:400}body.views #vHome{display:inline-block}
+body.views #vGrid{grid-template-rows:repeat(2,minmax(230px,calc(50vh - 90px)))}body.views #vOne .dstage{height:calc(100vh - 210px)}
+@media(max-width:800px){#dViews .dw{grid-template-columns:1fr}#vGrid{grid-template-columns:repeat(2,1fr);grid-template-rows:none;grid-auto-rows:230px}}
+</style></head><body class="home">
+<header>
+ <h1>InkForge 零件</h1>
+ <button id="bNew" class="work">新建</button>
+ <input id="name" class="work" type="text" aria-label="零件名" maxlength="30">
+ <button id="undo" class="work" title="⌘/Ctrl+Z">撤销</button><button id="redo" class="work" title="⇧⌘/Ctrl+Z">重做</button>
+ <span class="grow"></span>
+ <a class="btn" id="back" href="/">返回画布</a>
+ <button id="bSave" class="work">存为模板</button>
+ <button id="bOut" class="work primary">导出 STL</button>
+</header>
+<section id="start">
+ <h3>做一个可以 3D 打印的零件</h3>
+ <p>从照片或草图得到尺寸可调的模型，支持板件、多层板件、回转件和支架。</p>
+ <div class="big"><button id="sPhoto">用照片<small>正对着零件拍，背景要干净</small></button><button id="sDraw">画草图<small>画出外形和孔，或支架的折线</small></button><button id="sOpen">打开文件<small>part.json 或 ink.json 草图</small></button></div>
+ <div id="mineBox" hidden><p style="text-align:center;margin-bottom:8px">我的模板</p><div class="chips" id="mine"></div></div>
+ <div><p style="text-align:center;margin-bottom:8px">从示例开始</p><div class="chips" id="exs"></div></div>
+</section>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<input type="file" id="pic" accept="image/*" hidden>
+<main>
+ <aside id="left">
+  <section id="params"></section>
+  <section id="tree"></section>
+  <section id="srcBox"></section>
+  <section><div class="legend"><span><i class="tag measured" style="font-style:normal">测</i>实测</span><span><i class="tag default" style="font-style:normal">缺</i>缺省</span><span><i class="tag model" style="font-style:normal">猜</i>模型推测</span><span><i class="tag user" style="font-style:normal">定</i>你定的</span></div>
+  <p class="hint">点标记可确认或恢复原值。数值可以写算式，例如 板宽/2。</p></section>
+ </aside>
+ <div id="stage">
+  <canvas id="gl" aria-label="三维预览"></canvas><canvas id="flat" aria-label="二维图" hidden></canvas>
+  <div id="bar"><div class="seg"><button id="v3">三维</button><button id="v2">二维</button></div>
+   <select id="face" aria-label="选择面" hidden></select>
+   <label id="cutBox" title="剖开查看内部">剖面<select id="cutAx" aria-label="剖面方向"><option value="">关</option><option value="1">前后</option><option value="0">左右</option><option value="2">上下</option></select><input id="cutAt" type="range" min="0" max="1" step="0.01" value="0.5" style="width:90px" hidden></label>
+   <label id="ovBox" hidden><input type="checkbox" id="ov">叠加原图</label>
+   <button id="fitV">复位</button></div>
+  <div id="err" role="alert" hidden></div>
+  <div id="size"></div>
+  <form id="askbar"><input id="ask" type="text" placeholder="一句话修改，例如：四角各加一个 M3 孔，离边 6 毫米" aria-label="一句话修改" maxlength="500"><button id="askGo">预览修改</button></form>
+  <div id="busy" hidden><div class="spin"></div><span></span></div>
+ </div>
+ <aside id="right">
+  <section id="preview"></section>
+  <section id="calib"></section>
+  <section id="props"></section>
+  <section id="assist"></section>
+  <section id="issues"></section>
+  <section id="tips"></section>
+  <section id="printer"></section>
+ </aside>
+</main>
+
+<dialog id="dDraw"><div class="dh">画草图<button class="ic" data-x aria-label="关闭">×</button></div><div class="db dw">
+ <div><div class="dbar"><div class="seg" id="tools"><button data-t="free">手绘</button><button data-t="rect">矩形</button><button data-t="circle">圆</button><button data-t="slot">腰形槽</button><button data-t="line">折线</button></div><button id="endLine" hidden>完成折线</button><span class="grow"></span><button id="sUndo">撤销</button><button id="sClear">清空</button></div>
+ <div class="dstage"><canvas id="sk" width="1000" height="700"></canvas></div></div>
+ <div class="side"><div><h2>零件类别</h2><select id="skKind" class="kinds"></select><p class="hint" id="skHint"></p></div>
+  <div class="msg err" id="skMsg" hidden></div>
+  <button class="primary" id="skGo">生成零件</button>
+  <div><h2>画法</h2><p class="hint">板件：画俯视图，最外圈是外形，里面的圈是孔。<br>回转件：画侧面外形。<br>支架：用一条折线画侧面的走向。<br>折线工具逐点单击，双击或回车结束；点回起点就闭合。</p></div></div>
+</div></dialog>
+
+<dialog id="dPhoto"><div class="dh">从照片生成<button class="ic" data-x aria-label="关闭">×</button></div><div class="db">
+ <div id="drop"><b style="color:var(--ink);font-size:16px">拖入或粘贴一张零件照片</b><p>镜头正对零件，背景颜色和零件差别明显。旁边放一张银行卡或 A4 纸，就能同时校正透视和尺寸。</p><div class="row"><button class="primary" id="pick">选择照片</button></div></div>
+ <div class="dw" id="phWork" hidden><div><div class="dbar"><div class="seg" id="ptools"><button data-t="look">查看</button><button data-t="keep">补回</button><button data-t="erase">擦除</button><button data-t="quad">标参照物</button></div><select id="cutMode" aria-label="抠图方式"><option value="auto">智能抠图</option><option value="plain">按背景色抠</option></select><span class="grow"></span><button id="again">换一张</button></div>
+  <div class="dstage"><canvas id="ph"></canvas><div class="dwait" id="phWait" hidden><div class="spin"></div><span></span></div></div></div>
+  <div class="side"><div class="msg" id="phMsg" hidden></div>
+   <div><h2>零件类别</h2><select id="phKind" class="kinds"></select></div>
+   <div><h2><label for="sens">找回内部孔洞</label></h2><input type="range" id="sens" min="0" max="1" step="0.1" value="0.6"><p class="hint">孔没认出来就调高，误认太多就调低。</p></div>
+   <div><h2><label for="brush">画笔大小</label></h2><input type="range" id="brush" min="4" max="120" value="30"></div>
+   <div id="quadBox" hidden><h2>参照物</h2><select id="ref"><option value="85.6,53.98">银行卡 85.6×54</option><option value="297,210">A4 纸 297×210</option><option value="">自定义</option></select>
+    <div class="row gap"><input type="number" id="qw" aria-label="参照物宽" value="85.6" style="flex:1">×<input type="number" id="qh" aria-label="参照物高" value="53.98" style="flex:1">毫米</div>
+    <p class="hint" id="qHint"></p><button class="sm gap row" id="qClear">不使用参照物</button></div>
+   <button class="primary" id="phGo">生成零件</button></div></div>
+</div></dialog>
+
+<input type="file" id="vPic" accept="image/*" hidden>
+<dialog id="dViews"><div class="dh"><span>六面照片建模 <small id="vCount" style="font-weight:400;color:var(--mute);margin-left:8px"></small></span><a class="btn" id="vHome" href="/">返回画布</a><button class="ic" data-x aria-label="关闭">×</button></div><div class="db">
+ <ol id="vIntro"><li>先给零件定一个“前面”，之后各面都按它来叫</li><li>照着格子里的示意图，逐个上传对应角度的照片</li><li>核对每张量出的尺寸，再合成零件</li></ol>
+ <div class="dw"><div>
+  <div id="vGrid"></div>
+  <div id="vOne" hidden><div class="dbar"><button id="vBack">← 全部</button><div class="seg" id="vTools"><button data-t="look">选孔</button><button data-t="coin">点硬币</button><button data-t="ring">手动画圈</button><button data-t="part">换零件</button></div>
+   <button id="vRot" title="逆时针转 90 度">转 90°</button><button id="vFlip">镜像</button></div>
+   <div class="dstage"><canvas id="vc"></canvas><span class="edge t"></span><span class="edge r"></span><span class="edge b"></span><span class="edge l"></span></div><p class="hint" id="vHint"></p></div></div>
+  <div class="side"><div class="msg" id="vMsg" hidden></div>
+   <div id="vEdit" hidden><div><h2><label for="vMove">这张是</label></h2><select id="vMove"></select></div>
+    <div><h2><label for="vDia">硬币直径（像素）</label></h2><input type="number" id="vDia" step="0.5" min="3"></div>
+    <div><h2><label for="vSens">找回内部孔洞</label></h2><input type="range" id="vSens" min="0" max="1" step="0.1" value="0.6"></div>
+    <div class="row"><button class="sm" id="vAuto">方向改回自动</button><button class="sm" id="vNoCoin">不用参照</button><button class="sm" id="vCut">换抠图方式</button><button class="sm" id="vSwap">换照片</button><button class="sm" id="vDel">移除</button></div></div>
+   <div><h2>参照物</h2><select id="vRef" aria-label="参照物"><option value="25">一元硬币 Ø25</option><option value="20.5">五角硬币 Ø20.5</option><option value="19">一角硬币 Ø19</option><option value="">自定义</option></select>
+    <div class="row gap" style="flex-wrap:nowrap"><input type="number" id="vMm" value="25" min="1" step="any" aria-label="参照物直径"><span style="white-space:nowrap">毫米</span></div></div>
+   <div><h2>零件类别</h2><select id="vKind" class="kinds" aria-label="零件类别"></select></div>
+   <label><input type="checkbox" id="vMarks" checked> 识别表面的盲孔和凹槽</label>
+   <button class="primary" id="vGo">合成零件</button>
+   <div class="row"><button class="sm" id="vReset">全部清空</button></div>
+   <div><h2>怎么拍</h2><ul id="vTips"><li>镜头正对被拍的面。站远一点、用 2 倍变焦，尺寸更准。</li><li>同一枚硬币放在零件旁边，和零件隔开一点。</li><li>侧面的照片让零件的上面朝上。</li><li>背景用纯色，和零件颜色拉开差别。</li><li>传好后点照片，可以修正硬币、方向和误认的孔。</li></ul></div>
+   <p class="hint">建议六面都传。实在拍不到某一面，至少传两个不同方向，缺的部分会估算。</p></div></div>
+</div></dialog>
+
+<dialog id="dInfo" class="small"><div class="dh"><span id="iT"></span><button class="ic" data-x aria-label="关闭">×</button></div><div class="db" id="iB"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+//@@JS@@
+</script></body></html>

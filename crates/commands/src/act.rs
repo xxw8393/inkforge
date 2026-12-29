@@ -17,6 +17,8 @@ pub struct ActSpec {
     pub scale: Option<String>,
     pub hand: Option<String>,
     pub b_hand: Option<String>,
+    /// 有间距的互动沿用原有站位，只保证左右、不收拢
+    pub keep_gap: bool,
 }
 
 pub(super) fn parse(kind: &str, j: &J) -> Result<Option<ActSpec>, ContractError> {
@@ -30,6 +32,7 @@ pub(super) fn parse(kind: &str, j: &J) -> Result<Option<ActSpec>, ContractError>
         item: txt("item").or_else(|| txt("obj")),
         ground: j.get("ground").and_then(|x| x.bool()).unwrap_or(false),
         scale: txt("auto_scale"), hand: txt("hand"), b_hand: txt("b_hand"),
+        keep_gap: j.get("keep_gap").and_then(|x| x.bool()).unwrap_or(false),
     }))
 }
 
@@ -286,6 +289,8 @@ fn spacing(kind: &str) -> Option<(bool, f64, f64, f64)> {
     })
 }
 
+fn spaced(k: &str) -> bool { matches!(k, "face" | "look_at" | "point_at" | "chase" | "confront") }
+
 pub(super) fn preferred(tag: &str, lo: f64, hi: f64) -> Option<f64> {
     let kind = act_kind(tag.split('(').next()?)?;
     if lo == hi { return Some(lo); }
@@ -356,6 +361,10 @@ pub(super) fn resolve(t: &mut Table, doc: &Document, s: &ActSpec) -> Result<Vec<
             let h = s.hand.as_deref().unwrap_or("hand_r");
             let ha = hand_frac(&la, h).ok_or_else(|| perr(format!("give：{} 没有手", s.a)))?;
             out.extend(join_rels(t, a, ha, b, s.b_hand.as_deref().unwrap_or("hand_r"), s.ground)?);
+        }
+        k if s.keep_gap && s.gap.is_none() && spaced(k) => {
+            out.push(l(b, Prop::Cx, if dir > 0.0 { Cmp::Ge } else { Cmp::Le }, 1.0, a, Prop::Cx));
+            if s.ground { out.push(floor); }
         }
         k => {
             let (close, mut lo, _, mut hi) = spacing(k).unwrap_or((false, 0.0, 0.2, 1.0));
@@ -460,6 +469,7 @@ pub(super) fn prepare(t: &mut Table, doc: &Document, rels: &[NamedRel], stored: 
         let aloft = |g: &Option<String>| g.as_deref().is_some_and(|g| g.starts_with('@'));
         let walker = lb.as_deref().and_then(motifs::class).is_none_or(|c| c != motifs::Class::Floating);
         s.ground = walker && !aloft(&ga) && !aloft(&gb) && ((ga.is_none() || gb.is_none()) || ga == gb);
+        if s.keep_gap && spaced(s.kind) { s.ground &= ga.is_some() && ga == gb; }
 
         let mut na = la.clone();
         let busy = |used: &Vec<(String, String)>, n: &str, h: &str| used.iter().any(|(u, v)| u == n && v == h);

@@ -21,7 +21,7 @@ fn out_dir() -> String {
 const TOOLS: &[&str] = &[
     "inkforge_inspect", "inkforge_prompt", "inkforge_apply", "inkforge_sketch", "inkforge_recognize", "inkforge_generate",
     "inkforge_displaylist", "inkforge_measure", "inkforge_csg", "inkforge_hull", "inkforge_render", "inkforge_effect", "inkforge_sphere", "inkforge_verify", "inkforge_deliver", "inkforge_undo", "inkforge_export",
-    "inkforge_motifs", "inkforge_vectorize", "inkforge_motif_preview",
+    "inkforge_motifs", "inkforge_vectorize", "inkforge_motif_preview", "inkforge_draft", "inkforge_refine",
 ];
 
 fn result(id: &str, text: &str) -> String {
@@ -42,8 +42,36 @@ fn error(id: &str, code: i32, msg: &str) -> String {
     s.push_str("}}");
     s
 }
+fn doc_of(t: &str) -> Option<(&'static str, &'static str)> {
+    match t {
+        "inkforge_draft" => Some(("把手绘笔迹整理成带编号的草图底稿，返回摘要和写解释单的规则",
+            r#"{"ink":{"type":["object","string"],"description":"Ink JSON，含 strokes"},"path":{"type":"string","description":"或 Ink JSON 文件路径"},"intent":{"type":"string"},"full":{"type":"boolean","description":"附带完整 draft.json"}}"#)),
+        "inkforge_refine" => Some(("按解释单把最近的底稿细化成成品并替换当前场景；不合格时返回原因供修改",
+            r#"{"plan":{"type":["object","string"],"description":"解释单；省略则由本地解释器生成"},"intent":{"type":"string"},"labels":{"type":"object","description":"钉死的解释，如 {\"g2\":\"毛驴\",\"g3\":\"keep:板\"}"},"ink":{"type":["object","string"]},"path":{"type":"string"},"replace":{"type":"boolean","description":"当前场景有细化之外的内容时须为 true 才覆盖，可撤销"}}"#)),
+        _ => None,
+    }
+}
+
+/// 参数可以是 JSON 对象，也可以是 JSON 文本
+fn json_arg(a: &J, k: &str) -> Option<String> {
+    match a.get(k)? { J::Str(s) => Some(s.clone()), J::Null => None, o => Some(o.dump()) }
+}
+
+fn draft_arg(a: &J) -> Result<Option<(draft::Draft, String)>, String> {
+    let intent = a.get("intent").and_then(|x| x.str()).unwrap_or("").to_string();
+    let text = match (json_arg(a, "ink"), a.get("path").and_then(|x| x.str())) {
+        (Some(t), _) => t,
+        (None, Some(p)) => std::fs::read_to_string(p).map_err(|e| format!("{}：{}", p, e))?,
+        _ => return Ok(None),
+    };
+    Ok(Some((draft::Draft::parse(&text)?, intent)))
+}
+
 fn tool_desc() -> String {
     let items: Vec<String> = TOOLS.iter().map(|t| {
+        if let Some((desc, props)) = doc_of(t) {
+            return format!("{{\"name\":{},\"description\":{},\"inputSchema\":{{\"type\":\"object\",\"properties\":{}}}}}", quote(t), quote(desc), props);
+        }
         let mut s = String::from("{\"name\":");
         s.push_str(&quote(t));
         s.push_str(",\"description\":");
@@ -57,7 +85,7 @@ fn tool_desc() -> String {
     s
 }
 
-struct Ctx { doc: Document, ex: Executor, last_downgrade: usize, motif_dir: Option<std::path::PathBuf> }
+struct Ctx { doc: Document, ex: Executor, last_downgrade: usize, motif_dir: Option<std::path::PathBuf>, draft: Option<(draft::Draft, String)> }
 
 fn inspect(c: &Ctx) -> String {
     let mut ids: Vec<_> = c.doc.objects.keys().copied().collect(); ids.sort_unstable();
@@ -121,6 +149,8 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
                 Err(e) => Ok(format!("{{\"ok\":false,\"error\":{}}}", quote(&e))),
             }
         }
+        "inkforge_draft" => inkforge_draft(c, args.unwrap_or(&J::Null), &out),
+        "inkforge_refine" => inkforge_refine(c, args.unwrap_or(&J::Null), &out),
         "inkforge_recognize" => {
             let ink = args.and_then(|a| a.get("ink")).and_then(|b| b.str())
                 .ok_or("缺 ink 参数（Ink JSON 文本）")?;
@@ -351,7 +381,7 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
                 Ok(format!("{{\"version\":{},\"kind\":{},\"prompt\":{}}}",
                     quote(providers::prompts::PROMPT_VERSION), quote(kind), quote(text)))
             } else {
-                Err(format!("未知 prompt 类型: {}（可选 manifest/plan/critique/repair）", kind))
+                Err(format!("未知 prompt 类型: {}（可选 manifest/plan/critique/repair/refine）", kind))
             }
         }
         "inkforge_motifs" => match args.and_then(|a| a.get("name")).and_then(|x| x.str()) {
@@ -410,13 +440,64 @@ fn call(c: &mut Ctx, name: &str, args: Option<&J>) -> Result<String, String> {
     }
 }
 
+fn rejected(e: &str) -> String { format!("{{\"ok\":false,\"rejected\":{}}}", quote(e)) }
+
+fn inkforge_draft(c: &mut Ctx, a: &J, out: &str) -> Result<String, String> {
+    let (d, intent) = match draft_arg(a) { Ok(Some(x)) => x, Ok(None) => return Err("缺 ink 或 path 参数".into()), Err(e) => return Ok(rejected(&e)) };
+    let st = crate::refine::state(&d, &draft::Opts { intent: intent.clone(), pins: vec![] })?;
+    crate::refine::write_draft(&d, out)?;
+    let full = if a.get("full").and_then(|x| x.bool()) == Some(true) { format!(",\"draft\":{}", d.to_json()) } else { String::new() };
+    let r = format!("{{\"ok\":true,\"groups\":{},\"prims\":{},\"preview\":{},\"state\":{},\"rules\":{}{}}}", d.groups.len(), d.prims.len(),
+        quote(&format!("{}/draft-preview.svg", out)), quote(&st), quote(providers::prompts::REFINE_SYSTEM_PROMPT), full);
+    c.draft = Some((d, intent));
+    Ok(r)
+}
+
+const REFINE: &str = "refine";
+
+/// 当前场景是否仍是上次细化的原样
+fn untouched_refine(doc: &Document) -> bool {
+    let mut live = vec![];
+    for a in &doc.audit { if a.action == "undo" { live.pop(); } else { live.push(a); } }
+    live.len() == doc.history.len() && live.last().is_some_and(|a| a.action == REFINE && a.actor == REFINE)
+}
+
+fn inkforge_refine(c: &mut Ctx, a: &J, out: &str) -> Result<String, String> {
+    match draft_arg(a) { Ok(Some(x)) => c.draft = Some(x), Ok(None) => {}, Err(e) => return Ok(rejected(&e)) }
+    let (d, prev) = c.draft.clone().ok_or("还没有底稿：先调用 inkforge_draft，或带上 ink / path")?;
+    if !c.doc.objects.is_empty() && !untouched_refine(&c.doc) && a.get("replace").and_then(|x| x.bool()) != Some(true) {
+        return Ok(rejected("当前场景已有内容；确认用细化结果替换请加 \"replace\":true"));
+    }
+    let pins = a.get("labels").and_then(|x| x.obj()).unwrap_or(&[]).iter().filter_map(|(k, v)| Some((k.clone(), v.str()?.to_string()))).collect();
+    let opts = draft::Opts { intent: a.get("intent").and_then(|x| x.str()).map(String::from).unwrap_or(prev), pins };
+    let res = match json_arg(a, "plan") { Some(p) => crate::refine::from_plan(&d, &p, &opts), None => crate::refine::offline(&d, &opts, vec![]) };
+    let r = match res { Ok(r) => r, Err(e) => return Ok(rejected(&e)) };
+    let check = crate::refine::check_json(&r.out.check);
+    if !r.ok { return Ok(format!("{{\"ok\":false,\"check\":{}}}", check)); }
+    let png = crate::refine::write(&d, &opts, &r, out)?;
+    // 换入是当前文档上的一个原子步：可撤销，revision 接着涨
+    let before = c.doc.snapshot();
+    c.doc.restore(&r.out.doc.snapshot());
+    c.doc.revision = before.revision;
+    c.doc.next_id = c.doc.next_id.max(r.out.doc.next_id);
+    c.doc.ink.extend(r.out.doc.ink);
+    let id = format!("{}-{}", REFINE, c.doc.audit.len());
+    c.doc.commit(before, &id, REFINE, REFINE);
+    crate::library::save_changed(c.motif_dir.as_deref(), &c.doc.motif_defs, &r.out.doc.motif_defs);
+    let notes = r.out.notes.iter().map(|n| quote(n)).collect::<Vec<_>>().join(",");
+    let res = format!("{{\"ok\":true,\"revision\":{},\"check\":{},\"notes\":[{}],\"plan\":{},\"png\":{},\"svg\":{},\"dxf\":{},\"report\":{}}}",
+        c.doc.revision, check, notes, r.out.plan, quote(&png), quote(&format!("{}/refined.svg", out)), quote(&format!("{}/refined.dxf", out)), quote(&format!("{}/refine-report.txt", out)));
+    c.draft = Some((d, opts.intent));
+    Ok(res)
+}
+
 fn initialize(id: &str) -> String {
     format!("{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":{{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{{\"tools\":{{}}}},\"serverInfo\":{{\"name\":\"inkforge\",\"version\":\"{}\"}}}}}}",
         id, env!("CARGO_PKG_VERSION"))
 }
 
 pub fn run() -> Result<(), String> {
-    let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "mcp-agent".into() }, last_downgrade: 0, motif_dir: crate::library::save_dir() };
+    let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "mcp-agent".into() }, last_downgrade: 0, draft: None, motif_dir: crate::library::save_dir() };
     eprintln!("inkforge MCP stdio 服务已启动（工具：{}）", TOOLS.join(", "));
     let stdin = io::stdin();
     for line in stdin.lock().lines() {
@@ -471,14 +552,14 @@ mod tests {
     }
     #[test]
     fn inspect_and_labels() {
-        let c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, motif_dir: None };
+        let c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, draft: None, motif_dir: None };
         assert!(parse(&inspect(&c)).is_ok());
         assert!(labels(&c).is_empty());
     }
 
     #[test]
     fn inspect_lists_persistent_relations() {
-        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, motif_dir: None };
+        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, draft: None, motif_dir: None };
         c.doc.relations.push(ink_core::RelationRecord {
             tag: "on(毛驴,地面)#4@0".into(), json: r#"{"rel":"on","a":"毛驴","b":"地面"}"#.into() });
         let j = parse(&inspect(&c)).unwrap();
@@ -489,7 +570,7 @@ mod tests {
 
     #[test]
     fn inspect_reports_region_edit_partition() {
-        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, motif_dir: None };
+        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, draft: None, motif_dir: None };
         apply_json_for_test(&mut c, r#"[{"op":"region","action":"add","name":"背景区","bbox":{"min_x":0,"min_y":0,"max_x":50,"max_y":50}},
             {"op":"add_object","shape":"ellipse","center":[10,10],"semi_major":4,"semi_minor":4,"rotation":0},
             {"op":"add_object","shape":"ellipse","center":[100,100],"semi_major":4,"semi_minor":4,"rotation":0}]"#);
@@ -502,6 +583,52 @@ mod tests {
         assert!(first.get("locked").and_then(|x| x.arr()).is_some_and(|a| !a.is_empty()));
     }
 
+    #[test]
+    fn draft_then_refine_loads_the_scene() {
+        let dir = std::env::temp_dir().join(format!("inkforge-serve-refine-{}", std::process::id()));
+        let out = dir.display().to_string();
+        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, draft: None, motif_dir: None };
+        let plan = parse(&format!("{{\"plan\":{}}}", include_str!("../../../examples/draft/plate.plan.json"))).unwrap();
+        assert!(inkforge_refine(&mut c, &plan, &out).is_err());
+        let args = parse(&format!("{{\"ink\":{}}}", include_str!("../../../examples/draft/plate.ink.json"))).unwrap();
+        let r = parse(&inkforge_draft(&mut c, &args, &out).unwrap()).unwrap();
+        assert_eq!(r.get("prims").and_then(|x| x.num()), Some(5.0));
+        assert!(r.get("state").and_then(|x| x.str()).unwrap().contains("circle"));
+        let bad = parse(r#"{"plan":{"items":[{"use":"p42","as":"keep"}]}}"#).unwrap();
+        assert!(inkforge_refine(&mut c, &bad, &out).unwrap().contains("p42"));
+        let r = parse(&inkforge_refine(&mut c, &plan, &out).unwrap()).unwrap();
+        assert_eq!(r.get("ok").and_then(|x| x.bool()), Some(true), "{}", r.dump());
+        assert!(c.doc.object_by_name("左孔").is_some() && dir.join("refined.png").exists());
+        assert!(parse(&inkforge_refine(&mut c, &plan, &out).unwrap()).is_ok());
+        c.doc = Document::new();
+        apply_json_for_test(&mut c, r#"[{"op":"add_object","shape":"line","from":[0,0],"to":[9,0]}]"#);
+        assert!(inkforge_refine(&mut c, &plan, &out).unwrap().contains("replace"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn refine_is_one_undoable_step_and_spares_later_edits() {
+        let dir = std::env::temp_dir().join(format!("inkforge-serve-refine2-{}", std::process::id()));
+        let out = dir.display().to_string();
+        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, draft: None, motif_dir: None };
+        let args = parse(&format!("{{\"ink\":{}}}", include_str!("../../../examples/draft/plate.ink.json"))).unwrap();
+        let rev = |t: String| parse(&t).unwrap().get("revision").and_then(|x| x.num());
+        let r1 = rev(inkforge_refine(&mut c, &args, &out).unwrap()).unwrap();
+        let r2 = rev(inkforge_refine(&mut c, &args, &out).unwrap()).unwrap();
+        assert!(r2 > r1 && r2 == c.doc.revision as f64);
+        apply_json_for_test(&mut c, r#"[{"op":"add_object","shape":"line","from":[0,0],"to":[9,0]}]"#);
+        let n = c.doc.objects.len();
+        assert!(inkforge_refine(&mut c, &args, &out).unwrap().contains("replace"));
+        let force = parse(r#"{"replace":true}"#).unwrap();
+        assert!(rev(inkforge_refine(&mut c, &force, &out).unwrap()).is_some());
+        assert!(c.doc.undo() && c.doc.objects.len() == n);
+        // 撤掉后来的修改，又回到原样的细化结果
+        assert!(c.doc.undo() && rev(inkforge_refine(&mut c, &args, &out).unwrap()).is_some());
+        while c.doc.undo() {}
+        assert!(c.doc.objects.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     fn apply_json_for_test(c: &mut Ctx, cmds: &str) {
         let batch = format!(r#"{{"request_id":"t{}","revision":{},"commands":{}}}"#, c.doc.revision, c.doc.revision, cmds);
         c.ex.apply(&mut c.doc, &Batch::from_json(&batch).unwrap()).unwrap();
@@ -510,7 +637,7 @@ mod tests {
     #[test]
     fn defined_motif_is_saved_to_library_and_listed() {
         let dir = std::env::temp_dir().join(format!("inkforge-serve-lib-{}", std::process::id()));
-        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, motif_dir: Some(dir.clone()) };
+        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, draft: None, motif_dir: Some(dir.clone()) };
         let batch = r##"{"request_id":"m","revision":0,"commands":[{"op":"define_motif","motif":{"name":"服务测试灯笼","match":["灯笼"],"class":"prop",
             "palette":{"primary":"#dc2626"},"parts":[{"ellipse":[0.5,0.5,0.4,0.45],"style":"fill","ink":"primary","line":true,"slot":"body"}]}}]}"##;
         let args = parse(&format!("{{\"batch\":{}}}", quote(batch))).unwrap();
@@ -539,7 +666,7 @@ mod tests {
         } }
         let png = dir.join("ref.png");
         std::fs::write(&png, render::png::encode_rgb(&r)).unwrap();
-        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, motif_dir: Some(dir.clone()) };
+        let mut c = Ctx { doc: Document::new(), ex: Executor { actor: "t".into() }, last_downgrade: 0, draft: None, motif_dir: Some(dir.clone()) };
         let args = parse(&format!("{{\"path\":{},\"name\":\"矢量测试石\",\"colors\":2}}", quote(&png.display().to_string()))).unwrap();
         let out = parse(&call(&mut c, "inkforge_vectorize", Some(&args)).unwrap()).unwrap();
         assert_eq!(out.get("ok").and_then(|x| x.bool()), Some(true), "{:?}", out);

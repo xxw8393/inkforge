@@ -25,6 +25,8 @@ pub enum PartShape {
     Poly { points: Vec<(f64, f64)>, closed: bool },
     /// 归一化端点直线，缺省为盒内水平中线
     Line { from: (f64, f64), to: (f64, f64) },
+    /// 原样几何（草图规整结果）：按部件盒重新映射，易变形的锁住固有比例
+    Geometry(Element),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +44,31 @@ pub struct ComposePart {
     pub z_order: i32,
     pub locked: Option<bool>,
     pub explanation: Option<String>,
+    pub source_strokes: Vec<ink_core::Id>,
+    pub supersedes: Vec<ink_core::Id>,
+    pub origin: Option<Origin>,
+    pub confidence: Option<f32>,
+    /// 钉在 hint 上不动，只给别的部件当参照
+    pub fixed: bool,
+}
+
+fn ids(j: &J, k: &str) -> Vec<ink_core::Id> {
+    j.get(k).and_then(|x| x.arr()).unwrap_or(&[]).iter().filter_map(|v| v.num().map(|n| n as ink_core::Id)).collect()
+}
+
+/// 非等比缩放会破坏形状的几何
+fn rigid_aspect(e: &Element) -> Option<f64> {
+    let b = bbox_arr(&visual_bbox(e));
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    if w < 1e-6 || h < 1e-6 { return None; }
+    let rigid = match e {
+        Element::Rect { corners } => (0..4).any(|i| { let (p, q) = (corners[i], corners[(i + 1) % 4]); (p.0 - q.0).abs() > 1e-6 && (p.1 - q.1).abs() > 1e-6 }),
+        Element::Ellipse { rotation, semi_major, semi_minor, .. } => rotation.abs() > 1e-9 || (semi_major - semi_minor).abs() < 1e-6,
+        Element::CubicPath { d, .. } => d.contains('C'),
+        Element::Triangle { .. } => true,
+        _ => false,
+    };
+    rigid.then_some(w / h)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -332,6 +359,12 @@ fn parse_part(j: &J) -> Result<ComposePart, ContractError> {
         .ok_or_else(|| perr("compose 部件缺 name"))?.to_string();
     let shape_name = j.get("shape").and_then(|x| x.str()).unwrap_or("rect");
     let shape = match shape_name {
+        "geometry" => {
+            let e = crate::element(j.get("geometry").ok_or_else(|| perr(format!("部件 {} 缺 geometry", name)))?).map_err(perr)?;
+            if matches!(e, Element::SemanticInstance { .. } | Element::Text { .. }) { return Err(perr("geometry 只接受几何图元")); }
+            crate::check_finite(&e)?;
+            PartShape::Geometry(e)
+        }
         "rect" => PartShape::Rect,
         "ellipse" => PartShape::Ellipse,
         "motif" => {
@@ -352,7 +385,15 @@ fn parse_part(j: &J) -> Result<ComposePart, ContractError> {
         "line" => PartShape::Line { from: at_of(j, "from", (0.0, 0.5))?, to: at_of(j, "to", (1.0, 0.5))? },
         s => return Err(perr(format!("未知部件 shape {}（可用 rect/ellipse/motif/text/path/poly/line）", s))),
     };
-    let (shape, flat) = normalize_template(shape);
+    let (shape, mut flat) = normalize_template(shape);
+    let mut aspect = j.get("aspect").and_then(|x| x.num());
+    let mut own_box = None;
+    if let PartShape::Geometry(e) = &shape {
+        let b = visual_bbox(e);
+        flat = (b.width() < 1e-9, b.height() < 1e-9);
+        if j.get("fixed").and_then(|x| x.bool()) != Some(true) { aspect = aspect.or_else(|| rigid_aspect(e)); }
+        own_box = Some(bbox_arr(&b));
+    }
     let hint = match j.get("hint").and_then(|x| x.arr()) {
         Some(a) if a.len() == 4 => {
             let v: Vec<f64> = a.iter().filter_map(|x| x.num()).collect();
@@ -360,7 +401,7 @@ fn parse_part(j: &J) -> Result<ComposePart, ContractError> {
             Some([v[0], v[1], v[2], v[3]])
         }
         Some(_) => return Err(perr("hint 应为 [x0,y0,x1,y1]")),
-        None => None,
+        None => own_box,
     };
     let paint = match j.get("paint") {
         Some(p) if !matches!(p, J::Null) => Some(parse_paint(p).map_err(perr)?),
@@ -370,7 +411,13 @@ fn parse_part(j: &J) -> Result<ComposePart, ContractError> {
         name, shape, hint, flat,
         w: j.get("w").and_then(|x| x.num()),
         h: j.get("h").and_then(|x| x.num()),
-        aspect: j.get("aspect").and_then(|x| x.num()),
+        aspect,
+        source_strokes: ids(j, "source_strokes"),
+        supersedes: ids(j, "supersedes"),
+        origin: j.get("origin").and_then(|x| x.str()).map(|o| match o {
+            "model_guess" => Origin::ModelGuess, "user_specified" => Origin::UserSpecified, _ => Origin::Geometric }),
+        confidence: j.get("confidence").and_then(|x| x.num()).map(|c| c as f32),
+        fixed: j.get("fixed").and_then(|x| x.bool()).unwrap_or(false),
         layer: j.get("layer").and_then(|x| x.str()).map(|s| s.to_string()),
         paint,
         z_order: j.get("z_order").and_then(|x| x.num()).unwrap_or(0.0) as i32,
@@ -449,6 +496,13 @@ pub fn visual_bbox(e: &Element) -> BBox {
     if let Element::SemanticInstance { label, bbox, .. } = e {
         let f = motifs::Frame { x0: bbox.min_x, y0: bbox.min_y, x1: bbox.max_x, y1: bbox.max_y };
         if let Some(c) = motifs::content_bbox(label, &f) { return arr_bbox(c); }
+    }
+    if let Element::Ellipse { center: (x, y), semi_major: a, semi_minor: b, rotation } = e {
+        if *rotation != 0.0 {
+            let (s, c) = rotation.sin_cos();
+            let (w, h) = ((a * c).hypot(b * s), (a * s).hypot(b * c));
+            return BBox { min_x: x - w, min_y: y - h, max_x: x + w, max_y: y + h };
+        }
     }
     crate::element_bbox(e)
 }
@@ -569,7 +623,9 @@ fn grip_rels(t: &mut Table, doc: &Document, g: &Grip) -> Result<Vec<Relation>, C
 }
 
 fn b_is_frame(t: &Table, doc: &Document, i: usize) -> bool {
-    t.parts[i].fixed && object_ref(doc, &t.names[i]).is_none()
+    let n = &t.names[i];
+    // 钉住的新部件仍是对象
+    t.parts[i].fixed && object_ref(doc, n).is_none() && (n == "canvas" || doc.regions.contains_key(n))
 }
 
 /// 求解优先用定长缰绳，与别的关系冲突时才退回区间。
@@ -1379,6 +1435,10 @@ fn shape_element(shape: &PartShape, b: [f64; 4], locked: bool) -> Element {
             }
         }
         PartShape::Line { from, to } => Element::Line { from: map(*from), to: map(*to) },
+        PartShape::Geometry(e) => {
+            let old = bbox_arr(&visual_bbox(e));
+            if old.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-6) { e.clone() } else { refit(e, old, b) }
+        }
     }
 }
 
@@ -1416,7 +1476,7 @@ pub fn lower(doc: &Document, spec: &ComposeSpec) -> Result<Lowered, ContractErro
             [fcx - w / 2.0, fcy - h / 2.0, fcx + w / 2.0, fcy + h / 2.0]
         });
         t.names.push(p.name.clone());
-        t.parts.push(layout::Part { name: p.name.clone(), hint, fixed: false });
+        t.parts.push(layout::Part { name: p.name.clone(), hint, fixed: p.fixed });
         t.labels.push(match &p.shape { PartShape::Motif(l) => Some(l.clone()), _ => None });
     }
     let (mut grip_notes, mut superseded) = (Vec::new(), Vec::<String>::new());
@@ -1427,6 +1487,20 @@ pub fn lower(doc: &Document, spec: &ComposeSpec) -> Result<Lowered, ContractErro
         let n = t.names.len();
         (prep.relations, prep.records) = prepare_grips(&mut t, doc, &spec.relations, &spec.records, &place, &mut grip_notes, &mut superseded)?;
         t.names.truncate(n); t.parts.truncate(n); t.labels.truncate(n);
+        // 沿用站位的互动：换成新姿态的宽度后仍居中在原处
+        for nr in &prep.relations {
+            if let RelSpec::Act(s) = &nr.rel {
+                if !s.keep_gap { continue; }
+                for name in [&s.a, &s.b] {
+                    let Some(i) = t.names.iter().position(|x| x == name) else { continue };
+                    let Some(l) = t.labels[i].as_deref().filter(|l| motifs::is_contain_label(l)) else { continue };
+                    if t.parts[i].fixed { continue; }
+                    let (c, b) = (unit_content(l), t.parts[i].hint);
+                    let (cx, hw) = ((b[0] + b[2]) / 2.0, (b[3] - b[1]) * (c[2] - c[0]) / (c[3] - c[1]) / 2.0);
+                    t.parts[i].hint = [cx - hw, b[1], cx + hw, b[3]];
+                }
+            }
+        }
     }
     // 只重摆被牵的一方时，旧的握持关系仍在，笼头朝向要补回来
     let mut kept: Vec<Grip> = Vec::new();

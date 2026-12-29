@@ -1,0 +1,11 @@
+{"items":[
+  {"use":["p1"],"as":"keep","name":"板"},
+  {"use":["p2"],"as":"keep","name":"左孔"},
+  {"use":["p3"],"as":"keep","name":"右孔"},
+  {"use":["p4"],"as":"keep","name":"小孔"},
+  {"use":["p5"],"as":"keep","name":"槽"}
+ ],
+ "accept":["c1","c2","c4","c5","c6"],
+ "relations":[{"rel":"symmetric","a":"左孔","b":"右孔","about":"板"}],
+ "scale":{"of":"板","dim":"w","value":150,"unit":"mm"},
+ "dims":[{"of":"左孔","dim":"d","value":25}]}

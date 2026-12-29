@@ -1302,3 +1302,52 @@ inkforge-main/
 **仍有限制**：骨架人物是程序化重画，细节少于手绘原身，原模板里形状特殊的配饰只能近似；分节身体以两段为单位，没有透视缩短。同一人群共用一套调色板。两人身高悬殊到臂角无解时两手仍相接，但一方脚会离地。自定义角色的四肢识别要显式开启。本轮没有做真实模型复测。
 
 **验证**：`crates/motifs/tests/figure.rs` 与 `act_tests` 等新增测试；`cargo test --workspace --features full` 199 通过，零警告；示例回放 14/14 PNG 与基线逐字节一致；`motifs/成品/` 已重新烘焙。
+
+### 16.19 追加：草图底稿驱动生成
+
+> **日期**：2026-12-29 · **锚定**：`main` / `505e0b205f6e`（工作区 dirty，未提交） · **真源**：`crates/draft/`、`crates/geom-snap/src/fit.rs`、`crates/grouping/src/cluster.rs`、`crates/commands/src/compose.rs`、`crates/providers/src/refine_prompt.rs`、`crates/app/src/{refine.rs,serve.rs}` · 详见 [`草图底稿驱动生成设计.md`](草图底稿驱动生成设计.md)，协议见 `docs/LLM交互协议与离线Prompt.md` §18
+
+接通 §1.1 主线：手绘 → 带编号的草图底稿 → 模型解释单 → `compose` 批次 → 偏离检查。同一张底稿可混用 `keep`、`place`、`trace`、`guide`、`ignore`。
+
+- 新增 crate `draft`（依赖 `ink-core`、`geom-snap`、`grouping`、`kernels`、`motifs`、`commands`），负责底稿、候选关系、编译、约束、偏离检查和本地解释。
+- `geom-snap::fit` 与 `grouping::cluster` 是新增的识别和空间分组，旧 `classify`、`sketch` 不变。
+- `compose` 部件可选携带原样几何、来源笔画、替代关系和来源标记。
+- 新入口：CLI `draft`、`refine`、`prompt refine`；MCP `inkforge_draft`、`inkforge_refine`。
+
+**验证**：`cargo test --workspace --features full` 249 通过；已有示例 14/14 PNG 逐字节一致；三个样例经本地真实模型各一轮通过。真人笔迹集尚未收集。数据见专题文档 §9.2。
+
+### 16.20 追加：草图链路遗留项
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`crates/geom-snap/src/fit.rs`、`crates/draft/src/{numbers,terrain}.rs`、`examples/human/quickdraw.json` · 详见 [`草图底稿驱动生成设计.md`](草图底稿驱动生成设计.md) §10
+
+补上 §16.19 所缺的真人笔迹评测（Quick, Draw! 75 份），识别率 61% → 72%，直线、圆、三角形、方形四类 85%。画出轮廓的地形由引擎兜底改为描形；意图里的汉字数字和全角数字可触发尺寸免查；矩形边之间支持等长。`cargo test --workspace --features full` 258 通过。
+
+### 16.21 追加：本地画布服务
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`crates/app/src/{studio.rs,studio.html}` · 详见 [`草图底稿驱动生成设计.md`](草图底稿驱动生成设计.md) §11
+
+`inkforge studio` 用标准库起一个仅本机可访问的 HTTP 服务，把绘画、标注、生成、对照放在同一页面，结果按次存档。`cargo test --workspace --features full` 260 通过。
+
+### 16.22 追加：照片转模板素材
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`crates/motifs/src/photo.rs`、`crates/app/src/{photo.rs,cutout.swift,studio_photo.js}` · 详见 [`草图底稿驱动生成设计.md`](草图底稿驱动生成设计.md) §12
+
+画布里可拍照或选图，经 macOS Vision 抠主体、去纹理、弱化光照后存成普通模板，再放进画面翻转、旋转、换色。`cargo test --workspace --features full` 264 通过。
+
+### 16.23 追加：参数化零件工作台
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`crates/partcad/`、`crates/app/src/{part.rs,part.html,part.js}` · 详见 [`参数化零件工作台设计.md`](参数化零件工作台设计.md) §10
+
+从照片或草图生成板件、回转件和支架的参数化模型，本地模型提补全和修改建议，确认后导出 STL。新 crate `partcad` 用分层加缝合生成封闭网格。`cargo test --workspace --features full` 285 通过。
+
+### 16.24 追加：六面照片建模
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`crates/partcad/src/views.rs`、`crates/app/src/{part.rs,part-views.js}` · 详见 [`参数化零件工作台设计.md`](参数化零件工作台设计.md) §11
+
+独立页面 `/views` 引导用户按角度上传照片，以同一枚硬币定比例，合成板件、回转件或支架；板件新增横孔。`cargo test --workspace --features full` 294 通过。
+
+### 16.25 追加：模型速览与项目技能
+
+> **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`LLM_Context.md`、`AGENTS.md`、`.cursor/skills/inkforge-partcad/SKILL.md`
+
+其他模型先读仓库根目录的 `LLM_Context.md`。本仓库编码约定在 `AGENTS.md`。六面照片与零件工作台的操作细节在项目技能 `inkforge-partcad`；模板口令仍用已有的 `inkforge-motif-tuning`。本轮 `cargo test --workspace --offline --features full` 294 通过。

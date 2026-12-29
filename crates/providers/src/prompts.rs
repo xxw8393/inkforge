@@ -6,6 +6,10 @@
 //! 3. 明确 IR 边界：结构/曲线/配色/渐变/图案/层级/裁剪/合成/约束 100% 无损进 IR；
 //!    连续揉抹、纸纤、厚涂物理凹凸、照片级微纹理必须挂载标记 `model_guess` 的 `RasterLayer`。
 
+#[path = "refine_prompt.rs"]
+mod refine_prompt;
+pub use refine_prompt::{build_refine_user_prompt, REFINE_SYSTEM_PROMPT};
+
 pub const PROMPT_VERSION: &str = "inkforge-ir-v2";
 
 /// 规划阶段 System Prompt：产出唯一确定性命令批次 JSON。
@@ -196,6 +200,7 @@ pub fn get_prompt(kind: &str) -> Option<&'static str> {
         "plan" => Some(PLAN_SYSTEM_PROMPT),
         "critique" => Some(CRITIQUE_SYSTEM_PROMPT),
         "repair" => Some(REPAIR_SYSTEM_PROMPT),
+        "refine" => Some(REFINE_SYSTEM_PROMPT),
         _ => None,
     }
 }

@@ -234,7 +234,7 @@ pub(crate) fn parse_paint(j: &J) -> Result<Paint, String> {
     Ok(p)
 }
 
-fn element(j: &J) -> Result<Element, String> {
+pub(crate) fn element(j: &J) -> Result<Element, String> {
     let shape = j.get("shape").and_then(|x| x.str()).ok_or("缺 shape")?;
     match shape {
         "line" => Ok(Element::Line { from: pt(j.get("from").ok_or("缺 from")?)?,
@@ -510,11 +510,15 @@ impl Executor {
                             notes.push(format!("compose：{} 已存在且是同一模板，按新关系重新摆放（不新建）", p.name));
                             continue;
                         }
+                        let src = spec.parts.iter().find(|q| q.name == p.name);
                         let id = add_object(doc, NewObject {
                             element: p.element, layer: &p.layer, region: spec.region.as_deref(), region_box: Some(p.visual),
-                            origin: spec.origin, confidence: spec.confidence, explanation: p.explanation,
-                            locked: p.locked, paint: p.paint, z_order: p.z_order, supersedes: Vec::new(),
+                            origin: src.and_then(|q| q.origin).unwrap_or(spec.origin),
+                            confidence: src.and_then(|q| q.confidence).unwrap_or(spec.confidence),
+                            explanation: p.explanation, locked: p.locked, paint: p.paint, z_order: p.z_order,
+                            supersedes: src.map(|q| q.supersedes.clone()).unwrap_or_default(),
                         })?;
+                        if let (Some(q), Some(o)) = (src, doc.objects.get_mut(&id)) { o.source_strokes = q.source_strokes.clone(); }
                         doc.names.insert(p.name, id);
                     }
                     let rev = doc.revision;
@@ -830,7 +834,7 @@ pub(crate) fn element_bbox(e: &Element) -> ink_core::BBox {
     b
 }
 
-fn check_finite(e: &Element) -> Result<(), ContractError> {
+pub(crate) fn check_finite(e: &Element) -> Result<(), ContractError> {
     let ok = match e {
         Element::Line { from, to } => all_f(&[from.0, from.1, to.0, to.1]),
         Element::Rect { corners } => corners.iter().all(|c| all_f(&[c.0, c.1])),

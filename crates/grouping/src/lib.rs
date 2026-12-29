@@ -1,5 +1,6 @@
 //! grouping: 停顿判定笔画组、文字分行、闭合度。纯逻辑，零模型。
 
+pub mod cluster;
 use ink_core::{BBox, Stroke};
 
 pub const IDLE_MS: u64 = 1100; // 约 1.1s 静默 = 一个笔画组

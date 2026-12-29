@@ -1,0 +1,73 @@
+== meadow ==
+解释来源：模型 windowsxp811203--Qwen3.8-27B-Abliterated-MLX-oQ4e-mtp
+第 1 轮：通过，得分 99.5
+{"items":[{"use":["g1"],"as":"place","name":"阿里巴巴","motif":"阿里巴巴","layer":"main"},{"use":["g2"],"as":"place","name":"毛驴","motif":"毛驴(pose=head_down)","layer":"main"},{"use":["g4"],"as":"place","name":"大山","motif":"大山","layer":"background"},{"use":["g3"],"as":"keep","name":"地面"}],"accept":["c1","c2","c3","c12","c13"],"relations":[]}
+inkforge refine 报告
+结果：通过
+意图：阿里巴巴在左边，旁边一头低头吃草的毛驴，右边远处是一座山
+底稿：11 笔 → 11 图元 / 4 组 / 13 候选关系
+解释来源：给定的解释单
+得分 99.5，覆盖率 100%
+对象：
+  大山  大山  [background]  [589,157,950,500]  ModelGuess  笔画[11]  g4 → place
+  毛驴  毛驴(pose=head_down)  [main]  [275,368,503,500]  ModelGuess  笔画[6, 7, 8, 9, 10]  g2 → place
+  阿里巴巴  阿里巴巴  [main]  [91,277,207,500]  ModelGuess  笔画[2, 3, 4, 5]  g1 → place
+  地面  line  [main]  [18,500,981,500]  Geometric  笔画[1]  g3 → keep
+关系：{"rel":"on","a":"阿里巴巴","b":"地面"}
+关系：{"rel":"on","a":"大山","b":"地面"}
+关系：{"rel":"on","a":"毛驴","b":"地面"}
+关系：{"rel":"left_of","a":"阿里巴巴","b":"毛驴"}
+关系：{"rel":"left_of","a":"毛驴","b":"大山"}
+
+== plate ==
+解释来源：模型 windowsxp811203--Qwen3.8-27B-Abliterated-MLX-oQ4e-mtp
+第 1 轮：通过，得分 95.5
+{"items":[{"use":["p1"],"as":"keep","name":"安装板","paint":{"fill":"#d3d3d3","stroke":"#333333"}},{"use":["p2"],"as":"keep","name":"左大孔","paint":{"fill":"#ffffff","stroke":"#333333"}},{"use":["p3"],"as":"keep","name":"右大孔","paint":{"fill":"#ffffff","stroke":"#333333"}},{"use":["p4"],"as":"keep","name":"中间小孔","paint":{"fill":"#ffffff","stroke":"#333333"}},{"use":["p5"],"as":"keep","name":"槽","paint":{"fill":"#ffffff","stroke":"#333333"}}],"accept":["c2","c4","c5","c6","c7","c8"],"relations":[{"rel":"symmetric","a":"左大孔","b":"右大孔","about":"安装板"},{"rel":"center_in","a":"中间小孔","b":"安装板"}],"scale":{"of":"安装板","dim":"w","value":150,"unit":"mm"},"dims":[{"of":"左大孔","dim":"d","value":25},{"of":"右大孔","dim":"d","value":25}]}
+inkforge refine 报告
+结果：通过
+意图：一块安装板，板宽150mm，左右两个大孔直径25mm、等高等径且左右对称，中间小孔居中，左下是一个槽
+底稿：5 笔 → 5 图元 / 1 组 / 8 候选关系
+解释来源：给定的解释单
+得分 93.3，覆盖率 100%
+对象：
+  安装板  rect  [main]  [199,148,800,451]  Geometric  笔画[1]  p1 → keep
+  右大孔  ellipse  [main]  [618,252,719,352]  ModelGuess  笔画[3]  p3 → keep
+  左大孔  ellipse  [main]  [280,252,380,352]  ModelGuess  笔画[2]  p2 → keep
+  中间小孔  ellipse  [main]  [473,274,525,326]  ModelGuess  笔画[4]  p4 → keep
+  槽  rect  [main]  [269,396,361,420]  Geometric  笔画[5]  p5 → keep
+关系：{"rel":"center_h","a":"左大孔","b":"右大孔"}
+关系：{"rel":"equal_radius","a":"左大孔","b":"右大孔"}
+关系：{"rel":"inside","a":"左大孔","b":"安装板"}
+关系：{"rel":"inside","a":"右大孔","b":"安装板"}
+关系：{"rel":"inside","a":"中间小孔","b":"安装板"}
+关系：{"rel":"inside","a":"槽","b":"安装板"}
+关系：{"rel":"symmetric","a":"左大孔","b":"右大孔","axis":499.2921}
+关系：{"rel":"center_in","a":"中间小孔","b":"安装板"}
+参数：mm_per_px = 0.24941
+放宽：右大孔（p3）：用户指定 d=25，不受偏离容差限制
+放宽：左大孔（p2）：用户指定 d=25，不受偏离容差限制
+
+== platform ==
+解释来源：模型 windowsxp811203--Qwen3.8-27B-Abliterated-MLX-oQ4e-mtp
+第 1 轮：通过，得分 94.1
+{"items":[{"use":["g1"],"as":"place","name":"阿里巴巴","motif":"阿里巴巴","why":"火柴人结构对应人物，意图为阿里巴巴"},{"use":["g2"],"as":"keep","name":"钢平台","why":"矩形带两个圆孔，意图要求保持精确几何"},{"use":["g3"],"as":"place","name":"宝箱","motif":"宝箱","why":"右侧矩形对应宝箱"}],"accept":["c1","c2","c3","c4","c7","c8"],"relations":[{"rel":"point_at","a":"阿里巴巴","b":"宝箱"}]}
+inkforge refine 报告
+结果：通过
+意图：阿里巴巴站在带两个孔的钢平台上，指着右边的宝箱，平台保持精确几何，两个孔对齐
+底稿：8 笔 → 8 图元 / 3 组 / 13 候选关系
+解释来源：给定的解释单
+得分 97.3，覆盖率 100%
+对象：
+  钢平台  rect  [main]  [180,400,821,509]  Geometric  笔画[1]  g2 → keep，矩形带两个圆孔，意图要求保持精确几何
+  钢平台.p3  ellipse  [main]  [715,433,764,481]  ModelGuess  笔画[3]  g2 → keep，矩形带两个圆孔，意图要求保持精确几何
+  钢平台.p2  ellipse  [main]  [235,433,284,481]  ModelGuess  笔画[2]  g2 → keep，矩形带两个圆孔，意图要求保持精确几何
+  阿里巴巴  阿里巴巴(view=three_quarter, pose=point, facing=right)  [main]  [324,181,477,400]  ModelGuess  笔画[4, 5, 6, 7]  g1 → place，火柴人结构对应人物，意图为阿里巴巴
+  宝箱  宝箱  [main]  [545,310,655,400]  ModelGuess  笔画[8]  g3 → place，右侧矩形对应宝箱
+关系：{"rel":"on","a":"阿里巴巴","b":"钢平台"}
+关系：{"rel":"on","a":"宝箱","b":"钢平台"}
+关系：{"rel":"center_h","a":"钢平台.p2","b":"钢平台.p3"}
+关系：{"rel":"equal_radius","a":"钢平台.p2","b":"钢平台.p3"}
+关系：{"rel":"inside","a":"钢平台.p2","b":"钢平台"}
+关系：{"rel":"inside","a":"钢平台.p3","b":"钢平台"}
+关系：{"rel":"point_at","a":"阿里巴巴","b":"宝箱","keep_gap":true,"side":"right","ground":true}
+

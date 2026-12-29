@@ -31,7 +31,7 @@ fn px(rgba: &[u8], w: usize, x: usize, y: usize) -> [u8; 4] {
     [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
 }
 fn d2(a: [f64; 3], b: [f64; 3]) -> f64 { (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2) }
-fn hex(c: [f64; 3]) -> String { format!("#{:02x}{:02x}{:02x}", c[0].round() as u8, c[1].round() as u8, c[2].round() as u8) }
+pub(crate) fn hex(c: [f64; 3]) -> String { format!("#{:02x}{:02x}{:02x}", c[0].round() as u8, c[1].round() as u8, c[2].round() as u8) }
 fn luma(c: [f64; 3]) -> f64 { 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] }
 
 /// 前景掩码：有透明像素时按 alpha，否则以边框最常见颜色为背景。
@@ -170,7 +170,7 @@ fn rdp(p: &[(f64, f64)], eps: f64, out: &mut Vec<(f64, f64)>) {
 }
 
 /// 闭环简化：从离首点最远处切成两段分别 RDP，保证闭合处也被简化。
-fn simplify(lp: &[(f64, f64)], eps: f64) -> Vec<(f64, f64)> {
+pub(crate) fn simplify(lp: &[(f64, f64)], eps: f64) -> Vec<(f64, f64)> {
     if lp.len() <= 4 { return lp.to_vec(); }
     let far = (0..lp.len()).max_by(|&i, &j| {
         let di = (lp[i].0 - lp[0].0).powi(2) + (lp[i].1 - lp[0].1).powi(2);
@@ -187,7 +187,7 @@ fn simplify(lp: &[(f64, f64)], eps: f64) -> Vec<(f64, f64)> {
 }
 
 /// 闭合折线 → 三次贝塞尔：平滑处用 Catmull-Rom 切线，转角 > 65° 处保留尖角。
-fn to_cubic(p: &[(f64, f64)], map: &dyn Fn((f64, f64)) -> (f64, f64)) -> String {
+pub(crate) fn to_cubic(p: &[(f64, f64)], map: &dyn Fn((f64, f64)) -> (f64, f64)) -> String {
     let n = p.len();
     let corner = |i: usize| {
         let (a, b, c) = (p[(i + n - 1) % n], p[i], p[(i + 1) % n]);

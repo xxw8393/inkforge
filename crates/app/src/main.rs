@@ -10,9 +10,13 @@ mod canvas;
 mod displaylist;
 mod flow;
 mod library;
+mod part;
+mod photo;
 mod pipeline;
+mod refine;
 mod repl;
 mod serve;
+mod studio;
 
 use commands::{Batch, ContractError, Executor};
 use geom_snap::{classify, SnapOptions};
@@ -362,6 +366,8 @@ fn main() -> Result<(), String> {
         Some("validate") => validate(out),
         Some("pipeline") => pipeline::run(out),
         Some("deliver") => flow::run(out),
+        Some("draft") => refine::cmd_draft(&args[2..], out),
+        Some("refine") => refine::cmd_refine(&args[2..], out),
         Some("repl") => repl::run(out),
         Some("serve") => serve::run(),
         Some("prompt") => {
@@ -373,7 +379,7 @@ fn main() -> Result<(), String> {
                 println!("{}", text);
                 Ok(())
             } else {
-                Err(format!("用法: inkforge prompt [manifest|plan|critique|repair]（未知: {}）", kind))
+                Err(format!("用法: inkforge prompt [manifest|plan|critique|repair|refine]（未知: {}）", kind))
             }
         }
         Some("gesture") => match args.get(2) {
@@ -395,11 +401,13 @@ fn main() -> Result<(), String> {
             }
             None => Err("用法: inkforge gesture <ink.json>".into()),
         },
+        Some("part") => part::run(&args[2..], out),
+        Some("studio") => studio::run(&args[2..], out),
         Some("canvas") => {
             let p = format!("{}/canvas.html", out);
             std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
             canvas::write(&p).map_err(|e| e.to_string())?;
-            println!("已生成手绘画布：{}\n在浏览器打开，画完导出 ink.json，然后执行 inkforge sketch <ink.json>", p);
+            println!("已生成手绘画布：{}\n在浏览器打开，画完导出 ink.json，然后执行 inkforge refine <ink.json> --intent \"…\"（只做规整用 inkforge sketch；边画边出图用 inkforge studio）", p);
             Ok(())
         }
         Some("sketch") => match args.get(2) {
@@ -487,8 +495,11 @@ fn main() -> Result<(), String> {
             println!("inkforge {} — 可控 AI 辅助绘制内核\n\
                       零模型热路径 + 可降级 Provider + 证据/约束/3D + 精确实体交付 + MCP + 可插拔渲染\n\
                       渲染后端：{}（--features skia 开高质量后端）\n\n\
-                      用法:\n  inkforge canvas      生成自包含 HTML 手绘画布\n  \
+                      用法:\n  inkforge studio [--port N] [--no-open]  打开本地画布（/part 是零件工作台，/views 是六面照片建模）\n  inkforge part FILE [--out X.stl] [--kind plate|turned|bracket] [--size 毫米]  零件或草图生成 STL\n  \
+                      inkforge canvas      生成自包含 HTML 手绘画布\n  \
                       inkforge sketch FILE 画布导出的 Ink JSON → 零模型规整\n  \
+                      inkforge draft FILE  笔迹 → 带编号的草图底稿与预览\n  \
+                      inkforge refine FILE [--intent 意图] [--label g2=毛驴] [--plan FILE | --offline]  以草图为底子生成成品\n  \
                       inkforge gesture FILE $1 单笔手势识别（零模型模板匹配）\n  \
                       inkforge demo        端到端演示（种子→规整→提交→细化→导出）\n  \
                       inkforge pipeline    P4 证据 / P5 约束与特征树 / P6 3D 挤出\n  \

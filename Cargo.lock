@@ -91,6 +91,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
+name = "draft"
+version = "0.1.0"
+dependencies = [
+ "commands",
+ "geom-snap",
+ "grouping",
+ "ink-core",
+ "kernels",
+ "motifs",
+]
+
+[[package]]
 name = "euclid"
 version = "0.22.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -192,6 +204,7 @@ name = "inkforge"
 version = "0.1.0"
 dependencies = [
  "commands",
+ "draft",
  "evidence",
  "exporters",
  "geom-snap",
@@ -200,6 +213,7 @@ dependencies = [
  "kernels",
  "mesh3d",
  "motifs",
+ "partcad",
  "providers",
  "recognizers",
  "render",
@@ -282,6 +296,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "partcad"
+version = "0.1.0"
+dependencies = [
+ "geom-snap",
+ "ink-core",
+ "kernels",
+ "motifs",
 ]
 
 [[package]]

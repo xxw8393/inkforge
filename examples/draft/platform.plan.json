@@ -1,0 +1,9 @@
+{"items":[
+  {"use":["p1"],"as":"keep","name":"平台","paint":{"fill":"#d6dbe3"}},
+  {"use":["p2"],"as":"keep","name":"孔1","paint":{"fill":"#ffffff"}},
+  {"use":["p3"],"as":"keep","name":"孔2","paint":{"fill":"#ffffff"}},
+  {"use":["g1"],"as":"place","name":"人","motif":"阿里巴巴"},
+  {"use":["g3"],"as":"place","name":"箱","motif":"宝箱"}
+ ],
+ "accept":["c1","c2","c3","c4"],
+ "relations":[{"rel":"point_at","a":"人","b":"箱"}]}

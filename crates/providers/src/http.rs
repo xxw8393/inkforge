@@ -80,6 +80,20 @@ impl Default for CurlProvider {
 fn escape(s: &str) -> String { quote(s).trim_matches('"').to_string() }
 
 impl CurlProvider {
+    /// 请模型写一份草图解释单
+    pub fn refine(&self, user: &str) -> Result<String, ProviderError> {
+        self.chat(crate::prompts::REFINE_SYSTEM_PROMPT, user, "refine").map(|c| strip_fence(&c))
+    }
+
+    /// 自定义提示词要一份 JSON；`image` 是可选的 data URL
+    pub fn ask_json(&self, system: &str, user: &str, image: Option<&str>) -> Result<String, ProviderError> {
+        let content = match image {
+            Some(u) => format!(r#"[{{"type":"image_url","image_url":{{"url":"{}"}}}},{{"type":"text","text":"{}"}}]"#, escape(u), escape(user)),
+            None => format!("\"{}\"", escape(user)),
+        };
+        self.send(system, &content, "part").map(|c| strip_fence(&c))
+    }
+
     /// 端点与模型都已就绪（模型名为空说明服务没起来或没有可用对话模型）。
     pub fn ready(&self) -> bool { !self.model.is_empty() }
 
@@ -95,11 +109,20 @@ impl CurlProvider {
     }
 
     fn chat(&self, system: &str, user: &str, tag: &str) -> Result<String, ProviderError> {
+        self.send(system, &format!("\"{}\"", escape(user)), tag)
+    }
+
+    fn send(&self, system: &str, content: &str, tag: &str) -> Result<String, ProviderError> {
         if !self.ready() { return Err(ProviderError::Unavailable); }
-        let fmt_field = if tag == "plan" { self.schema_mode.response_format_field() } else { String::new() };
+        let fmt_field = match tag {
+            "plan" => self.schema_mode.response_format_field(),
+            // 解释单与命令批次结构不同，严格模式也只约束为 JSON 对象
+            "refine" | "part" if self.schema_mode != SchemaMode::None => SchemaMode::JsonObject.response_format_field(),
+            _ => String::new(),
+        };
         let body = format!(
-            r#"{{"model":"{}","temperature":0.2,"stream":false{},"messages":[{{"role":"system","content":"{}"}},{{"role":"user","content":"{}"}}]}}"#,
-            escape(&self.model), fmt_field, escape(system), escape(user));
+            r#"{{"model":"{}","temperature":0.2,"stream":false{},"messages":[{{"role":"system","content":"{}"}},{{"role":"user","content":{}}}]}}"#,
+            escape(&self.model), fmt_field, escape(system), content);
         let tmp = std::env::temp_dir().join(format!("inkforge-provider-{}-{}.json", tag, std::process::id()));
         std::fs::write(&tmp, &body).map_err(|e| ProviderError::BadOutput(e.to_string()))?;
         let out = Command::new("curl")

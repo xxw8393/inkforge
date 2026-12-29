@@ -1,0 +1,45 @@
+== meadow ==
+{"items":[{"use":["g1"],"as":"place","name":"人","motif":"阿里巴巴"},{"use":["g2"],"as":"place","name":"驴","motif":"毛驴(facing=left, pose=head_down)"},{"use":["g3"],"as":"keep","name":"地面"},{"use":["g4"],"as":"trace","name":"山","close":"bottom","style":"smooth","paint":{"fill":"#8a9bb0"},"layer":"background"}],"accept":["c1","c2","c3"],"relations":[]}
+inkforge refine 报告
+结果：通过
+意图：阿里巴巴在左边，旁边一头低头吃草的毛驴，右边远处是一座山
+底稿：11 笔 → 11 图元 / 4 组 / 13 候选关系
+解释来源：模型 windowsxp811203--Qwen3.8-27B-Abliterated-MLX-oQ4e-mtp
+第 1 轮：通过，得分 98.7
+得分 98.7，覆盖率 100%
+对象：
+  山  cubic_path  [background]  [589,159,950,500]  ModelGuess  笔画[11]  g4 → trace
+  驴  毛驴(facing=left, pose=head_down)  [main]  [275,368,503,500]  ModelGuess  笔画[6, 7, 8, 9, 10]  g2 → place
+  人  阿里巴巴  [main]  [91,277,207,500]  ModelGuess  笔画[2, 3, 4, 5]  g1 → place
+  地面  line  [main]  [18,500,981,500]  Geometric  笔画[1]  g3 → keep
+关系：{"rel":"on","a":"人","b":"地面"}
+关系：{"rel":"on","a":"山","b":"地面"}
+关系：{"rel":"on","a":"驴","b":"地面"}
+
+== plate ==
+{"items":[{"use":["g1.p1"],"as":"keep","name":"安装板"},{"use":["g1.p2"],"as":"keep","name":"左大孔"},{"use":["g1.p3"],"as":"keep","name":"右大孔"},{"use":["g1.p4"],"as":"keep","name":"中间小孔"},{"use":["g1.p5"],"as":"keep","name":"左下槽"}],"accept":["c2","c4","c5","c6","c7","c8"],"relations":[{"rel":"symmetric","a":"左大孔","b":"右大孔","about":"安装板"},{"rel":"center_h","a":"左大孔","b":"中间小孔"},{"rel":"center_h","a":"右大孔","b":"中间小孔"}],"scale":{"of":"安装板","dim":"w","value":150,"unit":"mm"},"dims":[{"of":"左大孔","dim":"d","value":25},{"of":"右大孔","dim":"d","value":25}]}
+inkforge refine 报告
+结果：通过
+意图：一块安装板，板宽一百五十毫米，左右两个大孔直径二十五毫米、等高等径且左右对称，中间小孔居中，左下是一个槽
+底稿：5 笔 → 5 图元 / 1 组 / 8 候选关系
+解释来源：模型 windowsxp811203--Qwen3.8-27B-Abliterated-MLX-oQ4e-mtp
+第 1 轮：通过，得分 94.4
+得分 94.4，覆盖率 100%
+对象：
+  安装板  rect  [main]  [199,148,800,451]  Geometric  笔画[1]  g1.p1 → keep
+  右大孔  ellipse  [main]  [618,248,719,348]  ModelGuess  笔画[3]  g1.p3 → keep
+  左大孔  ellipse  [main]  [280,248,380,348]  ModelGuess  笔画[2]  g1.p2 → keep
+  中间小孔  ellipse  [main]  [473,272,525,324]  ModelGuess  笔画[4]  g1.p4 → keep
+  左下槽  rect  [main]  [269,396,361,420]  Geometric  笔画[5]  g1.p5 → keep
+关系：{"rel":"center_h","a":"左大孔","b":"右大孔"}
+关系：{"rel":"equal_radius","a":"左大孔","b":"右大孔"}
+关系：{"rel":"inside","a":"左大孔","b":"安装板"}
+关系：{"rel":"inside","a":"右大孔","b":"安装板"}
+关系：{"rel":"inside","a":"中间小孔","b":"安装板"}
+关系：{"rel":"inside","a":"左下槽","b":"安装板"}
+关系：{"rel":"symmetric","a":"左大孔","b":"右大孔","axis":499.2921}
+关系：{"rel":"center_h","a":"左大孔","b":"中间小孔"}
+关系：{"rel":"center_h","a":"右大孔","b":"中间小孔"}
+参数：mm_per_px = 0.24941
+放宽：右大孔（p3）：用户指定 d=25，不受偏离容差限制
+放宽：左大孔（p2）：用户指定 d=25，不受偏离容差限制
