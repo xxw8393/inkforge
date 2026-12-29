@@ -2,10 +2,13 @@
 //! 过程产物（修订链、参数快照、证据、审计）同样是交付物。
 
 pub mod aesthetics;
+pub mod assembly;
 pub mod drawing;
 pub mod gates;
 pub mod ir;
 pub mod layout;
+pub mod region_edit;
+pub mod solver;
 pub mod style;
 
 pub use ir::{theme_color, Theme};

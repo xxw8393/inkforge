@@ -3,6 +3,7 @@
 //! 全部实现都允许失败：调用方负责超时、降级、来源标记。
 
 pub mod critic;
+pub mod flywheel;
 pub mod http;
 pub mod localgen;
 pub mod prompts;

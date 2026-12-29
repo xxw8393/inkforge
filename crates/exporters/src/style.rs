@@ -16,6 +16,10 @@ pub struct StyleSpec {
     pub stroke_override: Option<String>,
     pub pattern_override: Option<PatternKind>,
     pub force_no_stroke_on_filled: bool,
+    /// 确定性手绘微扰幅度（仅用于渲染后处理，0.0 表示纯净几何）。
+    pub jitter: f64,
+    /// 确定性交叉排线间距（> 0.0 时为填充区域叠加素描排线，不影响 DXF/STEP）。
+    pub hatch_spacing: f64,
 }
 
 impl Default for StyleSpec {
@@ -28,6 +32,8 @@ impl Default for StyleSpec {
             stroke_override: None,
             pattern_override: None,
             force_no_stroke_on_filled: false,
+            jitter: 0.0,
+            hatch_spacing: 0.0,
         }
     }
 }
@@ -44,6 +50,8 @@ impl StyleSpec {
                 stroke_override: Some("#26211c".into()),
                 pattern_override: Some(PatternKind::Hatch),
                 force_no_stroke_on_filled: false,
+                jitter: 0.85,
+                hatch_spacing: 6.0,
             },
             "ink" | "水墨" => Self {
                 name: "ink".into(),
@@ -53,6 +61,8 @@ impl StyleSpec {
                 stroke_override: Some("#1c1f24".into()),
                 pattern_override: None,
                 force_no_stroke_on_filled: true,
+                jitter: 0.45,
+                hatch_spacing: 0.0,
             },
             "tech" | "cad" | "工程" => Self {
                 name: "tech".into(),
@@ -62,6 +72,8 @@ impl StyleSpec {
                 stroke_override: Some("#0f172a".into()),
                 pattern_override: None,
                 force_no_stroke_on_filled: false,
+                jitter: 0.0,
+                hatch_spacing: 0.0,
             },
             other => Self {
                 name: other.into(),
@@ -93,6 +105,42 @@ pub fn apply_style(ops: &mut [DisplayOp], spec: &StyleSpec) {
         }
         if spec.pattern_override.is_some() && (op.paint.fill.is_some() || op.paint.gradient.is_some()) {
             op.paint.pattern = spec.pattern_override;
+        }
+    }
+}
+
+fn hash_jitter(id: u64, idx: usize, amp: f64) -> (f64, f64) {
+    let mut h = id.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (idx as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h = (h ^ (h >> 30)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    let dx = ((h & 0xFFFF) as f64 / 32767.5 - 1.0) * amp;
+    let dy = (((h >> 16) & 0xFFFF) as f64 / 32767.5 - 1.0) * amp;
+    (dx, dy)
+}
+
+/// 确定性质感后处理 Pass：仅在渲染管线调用，DXF/STEP 不调用以保持几何绝对纯净。
+pub fn apply_style_postprocess(ops: &mut [DisplayOp], spec: &StyleSpec) {
+    apply_style(ops, spec);
+    if spec.jitter <= 0.0 {
+        return;
+    }
+    for op in ops.iter_mut() {
+        if op.is_text() {
+            continue;
+        }
+        match &mut op.shape {
+            crate::ir::IrShape::Line { from, to } => {
+                let (dx0, dy0) = hash_jitter(op.id, 0, spec.jitter);
+                let (dx1, dy1) = hash_jitter(op.id, 1, spec.jitter);
+                from.0 += dx0; from.1 += dy0;
+                to.0 += dx1; to.1 += dy1;
+            }
+            crate::ir::IrShape::Poly { points } | crate::ir::IrShape::Polygon { points } => {
+                for (i, p) in points.iter_mut().enumerate() {
+                    let (dx, dy) = hash_jitter(op.id, i, spec.jitter);
+                    p.0 += dx; p.1 += dy;
+                }
+            }
+            _ => {}
         }
     }
 }
