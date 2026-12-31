@@ -186,17 +186,17 @@ pub fn measure(doc: &Document, vp: Viewport, cur: &Raster, reference: Option<&Ra
         }
     }
     let mut worst = all_cells.clone();
-    worst.sort_by(|a, b| b.error.partial_cmp(&a.error).unwrap());
+    worst.sort_by(|a, b| b.error.total_cmp(&a.error).then(a.row.cmp(&b.row)).then(a.col.cmp(&b.col)));
     worst.truncate(10);
-    // 主色调：量化到 5 bit/通道，统计占比
-    let mut bins: std::collections::HashMap<[u8; 3], usize> = std::collections::HashMap::new();
+    // 主色调：量化到 5 bit/通道，统计占比；占比相同按 RGB 升序，保证离线回放逐字节一致
+    let mut bins: std::collections::BTreeMap<[u8; 3], usize> = std::collections::BTreeMap::new();
     for &c in &cur.px {
         let q = [c[0] / 8 * 8, c[1] / 8 * 8, c[2] / 8 * 8];
         *bins.entry(q).or_insert(0) += 1;
     }
     let mut palette: Vec<([u8; 3], f64)> = bins.into_iter()
         .map(|(c, n)| (c, n as f64 / (w * h) as f64)).collect();
-    palette.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+    palette.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     palette.truncate(12);
     let mut sample_points = Vec::new();
     for i in 0..40u64 {
@@ -371,5 +371,27 @@ mod tests {
         store.record(&d, "加大山", &m, (3, 3));
         assert_eq!(store.for_revision(7).unwrap().intent, "加大山");
         assert!(store.for_revision(6).is_none());
+    }
+    #[test]
+    fn palette_and_worst_ties_keep_a_fixed_order() {
+        let d = Document::new();
+        let vp = Viewport::of(&d, 0.0);
+        // 六色面积相同：占比平局时按 RGB 升序，不依赖 HashMap 迭代序
+        let colors = [[0u8, 0, 0], [8, 0, 0], [16, 0, 0], [24, 0, 0], [32, 0, 0], [40, 0, 0]];
+        let mut r = Raster { w: 6, h: 2, px: Vec::new() };
+        for _ in 0..2 { r.px.extend_from_slice(&colors); }
+        let m = measure(&d, vp, &r, None, 6, 2);
+        let got: Vec<[u8; 3]> = m.palette.iter().map(|p| p.0).collect();
+        assert_eq!(got, colors.to_vec(), "平局主色应按 RGB 升序：{:?}", m.palette);
+        for p in &m.palette { assert!((p.1 - 1.0 / 6.0).abs() < 1e-12, "{:?}", p); }
+        // 无参考时各格误差同为 0：最差格按 row、再 col
+        let cells: Vec<(usize, usize)> = m.worst_cells.iter().map(|c| (c.col, c.row)).collect();
+        let mut expect = Vec::new();
+        for row in 0..2 { for col in 0..6 { expect.push((col, row)); } }
+        expect.truncate(10);
+        assert_eq!(cells, expect, "平局最差格应按 row、col：{:?}", m.worst_cells);
+        let again = measure(&d, vp, &r, None, 6, 2);
+        assert_eq!(m.palette, again.palette);
+        assert_eq!(cells, again.worst_cells.iter().map(|c| (c.col, c.row)).collect::<Vec<_>>());
     }
 }
