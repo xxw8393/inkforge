@@ -64,8 +64,10 @@ label.chk{display:flex;gap:6px;align-items:center;color:var(--mute);font-size:12
 input[type=number]{width:100%;border:1px solid #d6d3d1;border-radius:8px;padding:7px 10px;outline:none}input[type=number]:focus{border-color:var(--acc)}
 input[type=range]{accent-color:var(--acc);width:100%;min-width:0}input[type=checkbox]{accent-color:var(--acc)}
 #mine{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:250px;overflow:auto}
-#mine button{display:flex;flex-direction:column;align-items:center;padding:4px;font-size:12.5px;min-width:0}
+#mine .card{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+#mine .card>button:first-child{display:flex;flex-direction:column;align-items:center;padding:4px;font-size:12.5px;width:100%;min-width:0}
 #mine img{width:100%;aspect-ratio:1}#mine span{max-width:100%;overflow:hidden;text-overflow:ellipsis}#mine .new{border-color:var(--acc)}
+#mine .ops{display:flex;gap:4px}#mine .ops button{padding:1px 6px;font-size:11px}
 #newM{width:100%;margin-top:8px}
 #tw{margin-top:10px;padding-top:10px;border-top:1px dashed #fdba74}
 #twTop{display:flex;gap:10px;align-items:center}#twI{width:84px;height:84px;background:#fff;border:1px solid var(--line);border-radius:8px}
@@ -110,7 +112,7 @@ dialog.wide{width:min(1040px,96vw)}dialog::backdrop{background:#1c191780}
   <img id="out" alt="生成的成品" hidden>
   <canvas id="c" aria-label="画布"></canvas>
   <div id="empty"><b>先画一张草图</b><span>位置和大小由你定，画得粗糙也没关系</span><span>或者试试示例</span><div id="samples"></div></div>
-  <div id="busy" hidden role="status"><div class="spin"></div><div id="busyT"></div></div>
+  <div id="busy" hidden role="status"><div class="spin"></div><div id="busyT"></div><button id="stop" type="button">取消</button></div>
  </div></div>
  <aside>
   <div>
@@ -192,9 +194,10 @@ let tool='draw',view='ink',groups=[],ver=0,res=null,rver=-1,stale=false,busy=fal
 
 function el(t,p={},...k){const e=Object.assign(document.createElement(t),p);e.append(...k);return e}
 function say(t,k=''){$('msg').hidden=!t;$('msg').className=k;$('msg').textContent=t||''}
-async function api(p,b){
- let r;try{r=await fetch(p,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{})}
- catch(e){throw new Error('连不上本地服务，请确认 inkforge studio 还在运行')}
+let gen=null;
+async function api(p,b,sig){
+ let r;try{r=await fetch(p,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:sig}:{})}
+ catch(e){if(e.name==='AbortError')throw e;throw new Error('连不上本地服务，请确认 inkforge studio 还在运行')}
  const j=await r.json();if(!r.ok)throw new Error(j.error||('出错 '+r.status));return j}
 const ink=()=>({viewport:[0,0,VW,VH],strokes:S.strokes});
 const has=(a,b)=>a.some(x=>b.includes(x));
@@ -339,7 +342,8 @@ async function go(){
  if(busy||!S.strokes.length)return;S.intent=$('intent').value;alive();busy=true;say('');
  const local=$('local').checked,t=Date.now(),tick=()=>$('busyT').textContent=(local?'正在生成':'模型正在看你的草图，通常要几十秒')+' · '+Math.floor((Date.now()-t)/1000)+' 秒';
  tick();const iv=setInterval(tick,1000);ui();
- try{const r=await api('/api/refine',{ink:ink(),intent:S.intent,labels:S.labels,offline:local});
+ gen=new AbortController();
+ try{const r=await api('/api/refine',{ink:ink(),intent:S.intent,labels:S.labels,offline:local},gen.signal);
   clearTimeout(timer);seq++;drop();res=r;groups=r.groups;rver=ver;view='out';tool='draw';
   outUrl=URL.createObjectURL(new Blob([r.svg],{type:'image/svg+xml'}));$('out').src=outUrl;$('rep').textContent=r.report+'\n\n已保存到 '+r.dir;
   let m=[],k='';
@@ -350,9 +354,10 @@ async function go(){
    if(r.unmentioned){k='warn';m.push(r.unmentioned+' 个图形没有被解释，已原样保留。')}
    if(r.warnings.length){k='warn';m.push(...r.warnings)}}
   say(m.join('\n'),k);
- }catch(e){say(e.message,'err');if(!res)view='ink';else stale=true}
- clearInterval(iv);busy=false;ui()}
+ }catch(e){if(e.name==='AbortError'||(e.message||'').includes('已取消')){say('已取消生成','warn');if(!res)view='ink';else stale=true}else{say(e.message,'err');if(!res)view='ink';else stale=true}}
+ gen=null;clearInterval(iv);busy=false;ui()}
 $('go').onclick=go;
+$('stop').onclick=async()=>{if(!busy)return;try{await api('/api/refine/cancel',{})}catch(e){} if(gen)gen.abort()};
 
 // ---- 导入导出 ----
 function adopt(d,intent){
@@ -372,7 +377,7 @@ function down(n,blob){const a=el('a',{href:URL.createObjectURL(blob),download:n}
 $('exp').onclick=()=>down('ink.json',new Blob([JSON.stringify({...ink(),intent:S.intent,labels:S.labels})],{type:'application/json'}));
 $('dSvg').onclick=()=>down('inkforge.svg',new Blob([res.svg],{type:'image/svg+xml'}));
 $('dDxf').onclick=()=>down('inkforge.dxf',new Blob([res.dxf],{type:'application/dxf'}));
-$('dPng').onclick=async()=>{const i=el('img',{src:outUrl});await i.decode();const v=/viewBox="([^"]+)"/.exec(res.svg)[1].trim().split(/[ ,]+/).map(Number),k=2000/Math.max(v[2],v[3]),o=el('canvas',{width:Math.round(v[2]*k),height:Math.round(v[3]*k)}),x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,o.width,o.height);x.drawImage(i,0,0,o.width,o.height);o.toBlob(b=>down('inkforge.png',b))};
+$('dPng').onclick=async()=>{if(!res||!res.dir)return;try{const r=await fetch('/api/refine.png?dir='+encodeURIComponent(res.dir));if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||'下载失败')}down('inkforge.png',await r.blob())}catch(e){say(e.message,'err')}};
 
 //@@PHOTO@@
 // ---- 启动 ----

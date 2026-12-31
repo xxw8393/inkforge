@@ -17,7 +17,14 @@ function shelf(){
  $('count2').textContent=mine.length?mine.length+' 个':'';
  $('shelfH').textContent=mine.length?'点一个素材放进画面；先选中某处，就会替换那一处。':'拍一张照片，把身边的东西变成能反复使用的素材。';
  $('mine').replaceChildren(...mine.map(n=>{const im=el('img',{alt:''}),b=el('button',{title:n,onclick:()=>use(n)},im,el('span',{textContent:n}));if(n===fresh)b.className='new';
-  thumb(n).then(t=>im.src=t.url).catch(()=>{});return b}))}
+  const ops=el('div',{className:'ops'},el('button',{textContent:'改名',onclick:e=>{e.stopPropagation();renameMotif(n)}}),el('button',{textContent:'删除',onclick:e=>{e.stopPropagation();dropMotif(n)}}));
+  thumb(n).then(t=>im.src=t.url).catch(()=>{});return el('div',{className:'card'},b,ops)}))}
+async function renameMotif(n){
+ if(busy)return;const to=prompt('新的素材名',n);if(!to||to===n)return;
+ try{await api('/api/photo/rename',{name:n,to:to.trim()});info=await api('/api/info');fresh=to.trim();shelf()}catch(e){say(e.message,'err')}}
+async function dropMotif(n){
+ if(busy)return;if(!confirm('删除素材「'+n+'」？已经画进图里的还能重新生成，但架子上就没有了。'))return;
+ try{await api('/api/photo/drop',{name:n});info=await api('/api/info');shelf()}catch(e){say(e.message,'err')}}
 async function use(n){
  if(busy)return;
  if(sel){again(n);return}

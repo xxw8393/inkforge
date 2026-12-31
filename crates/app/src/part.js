@@ -80,7 +80,26 @@ async function open(p, o = {}) {
   document.body.classList.remove('home');
   resetCam(); setMode(o.mode || '3'); draw();
   localStorage.setItem('inkforge.part', JSON.stringify(P));
+  if (src && src.img) keepSrc(src);
   await rebuild();
+}
+async function keepSrc(src) {
+  try {
+    if (src.id) await api('src', {id:src.id});
+    else if (src.img) {
+      const c = src.img, g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data, rgb = new Uint8Array(c.width * c.height * 3);
+      for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { rgb[j] = d[i]; rgb[j + 1] = d[i + 1]; rgb[j + 2] = d[i + 2]; }
+      await api('src', {w:c.width, h:c.height, rgb:b64(rgb)});
+    }
+  } catch {}
+}
+async function loadSrc() {
+  try {
+    const r = await fetch('/api/part/src.png'); if (!r.ok) return null;
+    const im = await createImageBitmap(await r.blob()), c = document.createElement('canvas');
+    c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); im.close();
+    return c;
+  } catch { return null; }
 }
 function refresh() { top_(); drawSide(); paint(); if (B && !pend) paintVals(); }
 function top_() {
@@ -580,7 +599,15 @@ $('bNew').onclick = () => { dropPend(); document.body.classList.add('home'); hom
 function home() {
   const mk = (t, sm) => btn(t.name, () => open(t.part, {simple:sm && (t.part.params || []).some(q => q.show)}));
   $('exs').replaceChildren(...INFO.examples.map(t => mk(t, false)), ...(P ? [btn('回到刚才的零件', () => { document.body.classList.remove('home'); refresh(); }, {id:'cont'})] : []));
-  $('mineBox').hidden = !INFO.templates.length; $('mine').replaceChildren(...INFO.templates.map(t => mk(t, true)));
+  $('mineBox').hidden = !INFO.templates.length; $('mine').replaceChildren(...INFO.templates.map(t => h('span', {class:'chips'}, mk(t, true), btn('改名', () => renameTpl(t.name), {class:'sm'}), btn('删除', () => dropTpl(t.name), {class:'sm'}))));
+}
+async function renameTpl(n) {
+  const to = prompt('新的模板名', n); if (!to || to === n) return;
+  try { INFO.templates = (await api('rename', {name:n, to:to.trim()})).templates; home(); toast('模板已改名'); } catch (e) { toast(e.message, 4500); }
+}
+async function dropTpl(n) {
+  if (!confirm('删除模板「' + n + '」？')) return;
+  try { INFO.templates = (await api('drop', {name:n})).templates; home(); toast('模板已删除'); } catch (e) { toast(e.message, 4500); }
 }
 $('sOpen').onclick = () => $('file').click();
 $('file').onchange = safe(async e => {
@@ -716,14 +743,14 @@ pc.onpointerup = pc.onpointercancel = () => { if (!ph) return; ph.qi = -1; if (p
 $('phGo').onclick = async () => {
   const body = {shapes:ph.sh, kind:$('phKind').value};
   if (ph.q.length) { if (ph.q.length < 4) return pmsg('参照物还没点满四个角', true); Object.assign(body, {quad:flatUp(ph.q, ph.h), qw:+$('qw').value, qh:+$('qh').value}); }
-  try { const r = await api('recognize', body); $('dPhoto').close(); await open(r.part, {src:{shapes:r.shapes, img:ph.img}}); } catch (e) { pmsg(e.message, true); }
+  try { const r = await api('recognize', body); $('dPhoto').close(); await open(r.part, {src:{shapes:r.shapes, img:ph.img, id:ph.id}}); } catch (e) { pmsg(e.message, true); }
 };
 
 init(); resetCam();
 (async () => {
   try { INFO = await api('info'); } catch (e) { toast(e.message); }
   if (!INFO.model.ready) { $('ask').placeholder = '连上本地模型后，可以在这里一句话修改'; $('ask').disabled = $('askGo').disabled = true; }
-  if (STANDALONE) return openViews();
+  if (STANDALONE) return bootViews();
   home(); let last; try { last = JSON.parse(localStorage.getItem('inkforge.part')); } catch {}
-  if (last && last.body) { await open(last); if (err) { P = null; document.body.classList.add('home'); home(); } }
+  if (last && last.body) { await open(last); if (err) { P = null; document.body.classList.add('home'); home(); } else { const img = await loadSrc(); if (img && P && P.view) { src = {img}; $('ov').checked = true; refresh(); } } }
 })();

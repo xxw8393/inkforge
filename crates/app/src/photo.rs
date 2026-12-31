@@ -260,6 +260,19 @@ fn save(req: &J) -> R {
     Ok(obj(vec![("name", s(name)), ("path", s(&path.display().to_string())), ("warnings", J::Arr(motifs::lint(name).iter().map(|w| s(w)).collect()))]))
 }
 
+fn drop_motif(req: &J) -> R {
+    crate::library::drop_mine(text(req, "name"))?;
+    Ok(obj(vec![("ok", J::Bool(true))]))
+}
+fn rename_motif(req: &J) -> R {
+    let (name, to) = (text(req, "name"), text(req, "to"));
+    if name == to { return Ok(obj(vec![("name", s(to))])); }
+    let lib: Vec<_> = motifs::library().into_iter().filter(|m| m.name != name).filter_map(|m| motifs::find(&m.name)).collect();
+    check_name(to, "名字", &lib)?;
+    let path = crate::library::rename_mine(name, to)?;
+    Ok(obj(vec![("name", s(to)), ("path", s(&path.display().to_string()))]))
+}
+
 pub fn route(path: &str, req: &J) -> Option<R> {
-    Some(match path { "/api/photo/cut" => cut(req), "/api/photo/build" => build(req), "/api/photo/save" => save(req), "/api/motif" => motif(req), _ => return None })
+    Some(match path { "/api/photo/cut" => cut(req), "/api/photo/build" => build(req), "/api/photo/save" => save(req), "/api/photo/drop" => drop_motif(req), "/api/photo/rename" => rename_motif(req), "/api/motif" => motif(req), _ => return None })
 }

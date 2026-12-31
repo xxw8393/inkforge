@@ -7,7 +7,23 @@ use crate::prompts::{
 use crate::schema::SchemaMode;
 use crate::{LlmProvider, ProviderError};
 use commands::json::{parse, quote, J};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+static REFINE_CANCEL: AtomicBool = AtomicBool::new(false);
+static REFINE_PID: Mutex<Option<u32>> = Mutex::new(None);
+
+/// 开始一次可取消的画布生成。只影响 `refine` 请求，零件补全不受影响。
+pub fn begin_refine() { REFINE_CANCEL.store(false, Ordering::SeqCst); }
+pub fn refine_cancelled() -> bool { REFINE_CANCEL.load(Ordering::SeqCst) }
+pub fn cancel_refine() {
+    REFINE_CANCEL.store(true, Ordering::SeqCst);
+    if let Some(pid) = *REFINE_PID.lock().unwrap_or_else(|e| e.into_inner()) {
+        let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).status();
+    }
+}
 
 pub const SYSTEM_PROMPT: &str = PLAN_SYSTEM_PROMPT;
 
@@ -125,13 +141,31 @@ impl CurlProvider {
             escape(&self.model), fmt_field, escape(system), content);
         let tmp = std::env::temp_dir().join(format!("inkforge-provider-{}-{}.json", tag, std::process::id()));
         std::fs::write(&tmp, &body).map_err(|e| ProviderError::BadOutput(e.to_string()))?;
-        let out = Command::new("curl")
-            .args(["-sS", "--max-time", &self.timeout_secs.to_string(), "-H", "Content-Type: application/json"])
+        let mut cmd = Command::new("curl");
+        cmd.args(["-sS", "--max-time", &self.timeout_secs.to_string(), "-H", "Content-Type: application/json"])
             .args(self.auth_args())
             .args(["-X", "POST", "--data-binary", &format!("@{}", tmp.display()), &self.endpoint])
-            .output();
+            .stdout(Stdio::piped()).stderr(Stdio::piped());
+        let watch = tag == "refine";
+        if watch && refine_cancelled() { let _ = std::fs::remove_file(&tmp); return Err(ProviderError::Cancelled); }
+        let mut child = match cmd.spawn() { Ok(c) => c, Err(_) => { let _ = std::fs::remove_file(&tmp); return Err(ProviderError::Timeout); } };
+        if watch { *REFINE_PID.lock().unwrap_or_else(|e| e.into_inner()) = Some(child.id()); }
+        let status = loop {
+            if watch && refine_cancelled() { let _ = child.kill(); let _ = child.wait(); if watch { *REFINE_PID.lock().unwrap_or_else(|e| e.into_inner()) = None; } let _ = std::fs::remove_file(&tmp); return Err(ProviderError::Cancelled); }
+            match child.try_wait() {
+                Ok(Some(st)) => break st,
+                Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+                Err(_) => { let _ = child.kill(); let _ = std::fs::remove_file(&tmp); if watch { *REFINE_PID.lock().unwrap_or_else(|e| e.into_inner()) = None; } return Err(ProviderError::Timeout); }
+            }
+        };
+        if watch { *REFINE_PID.lock().unwrap_or_else(|e| e.into_inner()) = None; }
+        let mut stdout = Vec::new();
+        if let Some(mut o) = child.stdout.take() { let _ = std::io::Read::read_to_end(&mut o, &mut stdout); }
+        if let Some(mut e) = child.stderr.take() { let mut sink = Vec::new(); let _ = std::io::Read::read_to_end(&mut e, &mut sink); }
         let _ = std::fs::remove_file(&tmp);
-        let out = match out { Ok(o) if o.status.success() => o, _ => return Err(ProviderError::Timeout) };
+        if watch && refine_cancelled() { return Err(ProviderError::Cancelled); }
+        if !status.success() { return Err(ProviderError::Timeout); }
+        let out = std::process::Output { status, stdout, stderr: vec![] };
         let text = String::from_utf8_lossy(&out.stdout);
         let j: J = parse(&text).map_err(ProviderError::BadOutput)?;
         let content = j.get("choices").and_then(|c| c.arr()).and_then(|a| a.first())

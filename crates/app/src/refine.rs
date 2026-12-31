@@ -143,8 +143,10 @@ pub fn with_model(d: &Draft, opts: &Opts, mut ask: impl FnMut(&str) -> Result<St
     let mut feedback: Option<String> = None;
     let mut best: Option<Outcome> = None;
     for round in 1..=ROUNDS {
+        if providers::http::refine_cancelled() { return Err("已取消".into()); }
         let plan = match ask(&build_refine_user_prompt(&st, &opts.intent, feedback.as_deref())) {
             Ok(p) => p,
+            Err(e) if e.contains("Cancelled") || e.contains("已取消") => return Err("已取消".into()),
             Err(e) => {
                 log.push(format!("第 {} 轮：模型调用失败（{}）", round, e));
                 if round == 1 { log.push("降级".into()); return offline(d, opts, log); }
@@ -188,7 +190,7 @@ pub fn auto(d: &Draft, opts: &Opts) -> Result<Refined, String> {
     let p = CurlProvider::default();
     if !p.ready() { return offline(d, opts, vec![format!("模型服务 {} 未就绪，降级", p.backend)]); }
     eprintln!("正在请模型 {} 解释草图…", p.model);
-    let mut r = with_model(d, opts, |u| p.refine(u).map_err(|e| format!("{:?}", e).chars().take(300).collect()))?;
+    let mut r = with_model(d, opts, |u| p.refine(u).map_err(|e| match e { providers::ProviderError::Cancelled => "已取消".into(), e => format!("{:?}", e).chars().take(300).collect() }))?;
     r.log.insert(0, format!("解释来源：模型 {}", p.model));
     Ok(r)
 }

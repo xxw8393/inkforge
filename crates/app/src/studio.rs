@@ -123,7 +123,9 @@ fn generate(app: &App, req: &J) -> Result<J, (u16, String)> {
     let opts = Opts { intent: text(req, "intent").trim().chars().take(2000).collect(), pins: pins(&d, req) };
     let local = req.get("offline").and_then(|x| x.bool()) == Some(true);
     let _guard = app.busy.try_lock().or_else(|e| match e { std::sync::TryLockError::Poisoned(p) => Ok(p.into_inner()), _ => Err((409, "上一张图还在生成，请稍候".to_string())) })?;
-    let r = if local { refine::offline(&d, &opts, vec![]) } else { refine::auto(&d, &opts) }.map_err(bad)?;
+    providers::http::begin_refine();
+    let r = if local { refine::offline(&d, &opts, vec![]) } else { refine::auto(&d, &opts) }.map_err(|e| if e.contains("已取消") { (409, e) } else { bad(e) })?;
+    if providers::http::refine_cancelled() { return Err((409, "已取消".into())); }
     let io = |e: String| (500, format!("写出失败：{}", e));
     let dir = run_dir(&app.out).map_err(io)?;
     refine::write(&d, &opts, &r, &dir).map_err(io)?;
@@ -142,12 +144,46 @@ fn generate(app: &App, req: &J) -> Result<J, (u16, String)> {
         ("objects", objects(&d, &r.out, r.ok)), ("groups", draft_json(&d)), ("report", s(&refine::report(&d, &opts, &r))), ("dir", s(&dir))]))
 }
 
-struct Req { method: String, path: String, headers: Vec<(String, String)>, body: Vec<u8> }
+struct Req { method: String, path: String, query: String, headers: Vec<(String, String)>, body: Vec<u8> }
 impl Req { fn h(&self, k: &str) -> Option<&str> { self.headers.iter().find(|h| h.0 == k).map(|h| h.1.as_str()) } }
-type Resp = (u16, &'static str, String);
+type Resp = (u16, &'static str, Vec<u8>);
 
-fn fail(c: u16, e: &str) -> Resp { (c, "application/json", obj(vec![("error", s(e))]).dump()) }
-fn data(j: J) -> Resp { (200, "application/json", j.dump()) }
+fn fail(c: u16, e: &str) -> Resp { (c, "application/json", obj(vec![("error", s(e))]).dump().into_bytes()) }
+fn data(j: J) -> Resp { (200, "application/json", j.dump().into_bytes()) }
+fn png(b: Vec<u8>) -> Resp { (200, "image/png", b) }
+
+fn qget(q: &str, key: &str) -> String {
+    for p in q.split('&') {
+        let (k, v) = p.split_once('=').unwrap_or((p, ""));
+        if k == key { return urldecode(v); }
+    }
+    String::new()
+}
+fn urldecode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut o = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let h = |c: u8| (c as char).to_digit(16);
+            if let (Some(a), Some(c)) = (h(b[i + 1]), h(b[i + 2])) { o.push((a * 16 + c) as u8); i += 3; continue; }
+        }
+        o.push(if b[i] == b'+' { b' ' } else { b[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&o).into_owned()
+}
+fn under(root: &std::path::Path, p: &std::path::Path) -> bool {
+    let (Ok(r), Ok(c)) = (root.canonicalize(), p.canonicalize()) else { return false };
+    c.starts_with(&r)
+}
+fn refine_png(app: &App, dir: &str) -> Resp {
+    if dir.is_empty() { return fail(400, "缺 dir"); }
+    let root = std::path::Path::new(&app.out).join("studio");
+    let p = std::path::Path::new(dir);
+    if !under(&root, p) { return fail(403, "只能下载这次画布生成的图"); }
+    match std::fs::read(p.join("refined.png")) { Ok(b) => png(b), Err(_) => fail(404, "没有这张图") }
+}
 
 fn read_req(c: &TcpStream, port: u16) -> Result<Req, Resp> {
     let bad = || fail(400, "请求格式不对");
@@ -164,9 +200,11 @@ fn read_req(c: &TcpStream, port: u16) -> Result<Req, Resp> {
         lines.push(l);
     }
     let mut first = lines.first().ok_or_else(bad)?.split(' ');
-    let (method, path) = (first.next().unwrap_or("").to_string(), first.next().ok_or_else(bad)?.split('?').next().unwrap_or("").to_string());
+    let method = first.next().unwrap_or("").to_string();
+    let rawp = first.next().ok_or_else(bad)?;
+    let (path, query) = rawp.split_once('?').map(|(p, q)| (p.to_string(), q.to_string())).unwrap_or((rawp.to_string(), String::new()));
     let headers = lines[1..].iter().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string())).collect();
-    let mut q = Req { method, path, headers, body: vec![] };
+    let mut q = Req { method, path, query, headers, body: vec![] };
     // 挡住其他网页跨站调用和 DNS 重绑定
     let own = [format!("127.0.0.1:{}", port), format!("localhost:{}", port)];
     if !q.h("host").is_some_and(|h| own.iter().any(|o| o == h)) { return Err(fail(403, "只接受本机访问")); }
@@ -174,7 +212,7 @@ fn read_req(c: &TcpStream, port: u16) -> Result<Req, Resp> {
     if q.method == "POST" {
         if !q.h("content-type").is_some_and(|t| t.starts_with("application/json")) { return Err(fail(415, "需要 application/json")); }
         let n: usize = q.h("content-length").and_then(|x| x.parse().ok()).ok_or_else(bad)?;
-        if n > if q.path == "/api/part/cut" { MAX_CUT } else { MAX_BODY } { return Err(fail(413, "内容太大")); }
+        if n > if q.path == "/api/part/cut" || q.path == "/api/part/src" { MAX_CUT } else { MAX_BODY } { return Err(fail(413, "内容太大")); }
         q.body = vec![0; n];
         r.read_exact(&mut q.body).map_err(|_| bad())?;
     }
@@ -182,11 +220,22 @@ fn read_req(c: &TcpStream, port: u16) -> Result<Req, Resp> {
 }
 
 fn route(app: &App, q: &Req) -> Resp {
+    crate::part::bind_out(&app.out);
     if q.method == "GET" {
-        return match q.path.as_str() { "/" => (200, "text/html", PAGE.replacen("//@@PHOTO@@", PHOTO_JS, 1)), "/api/info" => data(info()), "/part" | "/views" => (200, "text/html", crate::part::PAGE.replacen("//@@JS@@", crate::part::JS, 1)), "/api/part/info" => data(crate::part::info(&app.out)), _ => fail(404, "没有这个地址") };
+        return match q.path.as_str() {
+            "/" => (200, "text/html", PAGE.replacen("//@@PHOTO@@", PHOTO_JS, 1).into_bytes()),
+            "/api/info" => data(info()),
+            "/part" | "/views" => (200, "text/html", crate::part::PAGE.replacen("//@@JS@@", crate::part::JS, 1).into_bytes()),
+            "/api/part/info" => data(crate::part::info(&app.out)),
+            "/api/refine.png" => refine_png(app, &qget(&q.query, "dir")),
+            "/api/part/shot.png" => match crate::part::shot_png_of(&qget(&q.query, "id")) { Ok(b) => png(b), Err((c, e)) => fail(c, &e) },
+            "/api/part/src.png" => match crate::part::src_png() { Ok(b) => png(b), Err((c, e)) => fail(c, &e) },
+            _ => fail(404, "没有这个地址"),
+        };
     }
-    if q.method != "POST" || !matches!(q.path.as_str(), "/api/draft" | "/api/refine" | "/api/motif" | "/api/photo/cut" | "/api/photo/build" | "/api/photo/save") && !crate::part::known(&q.path) { return fail(404, "没有这个地址"); }
+    if q.method != "POST" || !matches!(q.path.as_str(), "/api/draft" | "/api/refine" | "/api/refine/cancel" | "/api/motif" | "/api/photo/cut" | "/api/photo/build" | "/api/photo/save" | "/api/photo/drop" | "/api/photo/rename") && !crate::part::known(&q.path) { return fail(404, "没有这个地址"); }
     let req = match std::str::from_utf8(&q.body).map_err(|e| e.to_string()).and_then(json::parse) { Ok(j) => j, Err(e) => return fail(400, &e) };
+    if q.path == "/api/refine/cancel" { providers::http::cancel_refine(); return data(obj(vec![("ok", J::Bool(true))])); }
     let r = if let Some(r) = crate::photo::route(&q.path, &req).or_else(|| crate::part::route(&q.path, &app.out, &req)) { r }
         else if q.path == "/api/draft" { read_draft(&req).map(|(d, _)| obj(vec![("groups", draft_json(&d)), ("dropped", ids(&d.dropped))])).map_err(|e| (400, e)) }
         else { generate(app, &req) };
@@ -195,14 +244,14 @@ fn route(app: &App, q: &Req) -> Resp {
 
 fn handle(app: &App, mut c: TcpStream) {
     let _ = c.set_read_timeout(Some(Duration::from_secs(15)));
-    let _ = c.set_write_timeout(Some(Duration::from_secs(15)));
+    let _ = c.set_write_timeout(Some(Duration::from_secs(60)));
     let (code, ty, body) = match read_req(&c, app.port) {
         Err(r) => r,
         Ok(q) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| route(app, &q))).unwrap_or_else(|_| fail(500, "处理时出错，换一种输入再试")),
     };
     let head = format!("HTTP/1.1 {} {}\r\nContent-Type: {}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'self'; img-src 'self' blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n",
         code, if code == 200 { "OK" } else { "Error" }, ty, body.len());
-    let _ = c.write_all(head.as_bytes()).and_then(|_| c.write_all(body.as_bytes()));
+    let _ = c.write_all(head.as_bytes()).and_then(|_| c.write_all(&body));
 }
 
 pub fn run(args: &[String], out: &str) -> Result<(), String> {
@@ -220,6 +269,7 @@ pub fn run(args: &[String], out: &str) -> Result<(), String> {
         None => TcpListener::bind(("127.0.0.1", 8737)).or_else(|_| TcpListener::bind(("127.0.0.1", 0))),
     }.map_err(|e| format!("无法监听端口：{}", e))?;
     let port = l.local_addr().map_err(|e| e.to_string())?.port();
+    crate::part::bind_out(out);
     let app = Arc::new(App { out: out.into(), port, busy: Mutex::new(()) });
     let url = format!("http://127.0.0.1:{}/", port);
     println!("结果保存在 {}/studio，按 Ctrl-C 停止\n画布地址：{}", out, url);

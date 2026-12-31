@@ -10,7 +10,7 @@ pub mod prompts;
 pub mod schema;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum ProviderError { Unavailable, Timeout, BadOutput(String) }
+pub enum ProviderError { Unavailable, Timeout, Cancelled, BadOutput(String) }
 
 impl std::fmt::Display for ProviderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{:?}", self) }

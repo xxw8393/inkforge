@@ -101,6 +101,56 @@ pub fn save_json(dir: &Path, name: &str, json: &str) -> Result<PathBuf, String> 
 
 pub fn is_mine(name: &str) -> bool { !motifs::is_builtin(name) && sources().lock().unwrap().get(name) == Some(&"user") }
 
+fn user_file(name: &str) -> Option<PathBuf> {
+    let dir = save_dir()?;
+    let p = dir.join(format!("{}.json", motifs::file_stem(name)));
+    p.is_file().then_some(p)
+}
+
+fn reload_preset(name: &str) {
+    let Some(dir) = preset_dir() else { return };
+    let p = dir.join(format!("{}.json", motifs::file_stem(name)));
+    if let Ok(t) = std::fs::read_to_string(&p) {
+        if let Ok(def) = motifs::MotifDef::from_json(&t) {
+            let _ = motifs::register(def);
+            sources().lock().unwrap().insert(name.to_string(), "preset");
+        }
+    }
+}
+
+/// 删除用户库里的素材。内置和预置不能删；若用户文件盖住了预置，删完后恢复预置。
+pub fn drop_mine(name: &str) -> Result<(), (u16, String)> {
+    if motifs::is_builtin(name) { return Err((403, format!("「{}」是内置模板，不能删除", name))); }
+    if !is_mine(name) { return Err((403, format!("「{}」不是你的素材，不能删除", name))); }
+    let path = user_file(name).ok_or((404, format!("没有素材「{}」", name)))?;
+    std::fs::remove_file(&path).map_err(|e| (500, format!("删不掉素材文件：{}", e)))?;
+    motifs::restore_user(name, None);
+    sources().lock().unwrap().remove(name);
+    reload_preset(name);
+    Ok(())
+}
+
+/// 给用户素材改名。新名字走与保存相同的占用检查。
+pub fn rename_mine(name: &str, to: &str) -> Result<PathBuf, (u16, String)> {
+    if motifs::is_builtin(name) { return Err((403, format!("「{}」是内置模板，不能改名", name))); }
+    if !is_mine(name) { return Err((403, format!("「{}」不是你的素材，不能改名", name))); }
+    let path = user_file(name).ok_or((404, format!("没有素材「{}」", name)))?;
+    let mut def = motifs::MotifDef::from_json(&std::fs::read_to_string(&path).map_err(|e| (500, e.to_string()))?).map_err(|e| (400, e))?;
+    let dir = save_dir().ok_or((400, "模板保存已关闭（INKFORGE_MOTIF_SAVE=0）".into()))?;
+    def.name = to.into();
+    if def.keywords.first().map(|k| k == name).unwrap_or(false) { def.keywords[0] = to.into(); }
+    else if !def.keywords.iter().any(|k| k == to) { def.keywords.insert(0, to.into()); }
+    def.keywords.retain(|k| k != name);
+    let body = def.to_json();
+    let dest = save_new(&dir, to, &body)?;
+    if let Err(e) = motifs::register(def) { let _ = std::fs::remove_file(&dest); return Err((500, e)); }
+    let _ = std::fs::remove_file(&path);
+    motifs::restore_user(name, None);
+    sources().lock().unwrap().remove(name);
+    reload_preset(name);
+    Ok(dest)
+}
+
 /// 只新建，不覆盖已有文件
 pub fn save_new(dir: &Path, name: &str, json: &str) -> Result<PathBuf, (u16, String)> {
     use std::io::Write;

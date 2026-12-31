@@ -4,32 +4,49 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 
-struct Srv { child: Child, addr: String, dir: std::path::PathBuf }
-impl Drop for Srv { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); let _ = std::fs::remove_dir_all(&self.dir); } }
+struct Srv { child: Child, addr: String, dir: std::path::PathBuf, wipe: bool }
+impl Drop for Srv { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); if self.wipe { let _ = std::fs::remove_dir_all(&self.dir); } } }
 
-fn start(n: &str, ep: &str) -> Srv {
-    let dir = std::env::temp_dir().join(format!("inkforge-studio-{}-{}", n, std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn spawn(dir: &std::path::Path, ep: &str) -> Srv {
     let mut child = Command::new(env!("CARGO_BIN_EXE_inkforge")).args(["studio", "--port", "0", "--no-open"])
-        .env("INKFORGE_OUT", &dir).env("INKFORGE_MOTIF_DIR", dir.join("lib")).env_remove("INKFORGE_MOTIF_SAVE").env("INKFORGE_ENDPOINT", ep).env_remove("INKFORGE_MODEL")
+        .env("INKFORGE_OUT", dir).env("INKFORGE_MOTIF_DIR", dir.join("lib")).env_remove("INKFORGE_MOTIF_SAVE").env("INKFORGE_ENDPOINT", ep).env_remove("INKFORGE_MODEL")
         .stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
-    let mut srv = Srv { child, addr: String::new(), dir };
+    let mut srv = Srv { child, addr: String::new(), dir: dir.to_path_buf(), wipe: true };
     while out.read_line(&mut line).unwrap() > 0 {
         if let Some(a) = line.split("http://").nth(1) { srv.addr = a.trim().trim_end_matches('/').into(); return srv; }
     }
     panic!("服务没有启动：{}", line);
 }
 
+fn start(n: &str, ep: &str) -> Srv {
+    let dir = std::env::temp_dir().join(format!("inkforge-studio-{}-{}", n, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    spawn(&dir, ep)
+}
+fn bounce(s: &mut Srv, ep: &str) {
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    s.wipe = false;
+    let dir = s.dir.clone();
+    *s = spawn(&dir, ep);
+}
+
 fn raw(s: &Srv, req: &str) -> (u16, String) {
+    let (c, b) = rawb(s, req);
+    (c, String::from_utf8_lossy(&b).into())
+}
+fn rawb(s: &Srv, req: &str) -> (u16, Vec<u8>) {
     let mut c = TcpStream::connect(&s.addr).unwrap();
     c.write_all(req.as_bytes()).unwrap();
-    let mut r = String::new();
-    c.read_to_string(&mut r).unwrap();
-    (r[9..12].parse().unwrap(), r.split("\r\n\r\n").nth(1).unwrap().into())
+    let mut buf = vec![];
+    c.read_to_end(&mut buf).unwrap();
+    let i = buf.windows(4).position(|w| w == b"\r\n\r\n").expect("响应没有头");
+    (String::from_utf8_lossy(&buf[..i])[9..12].parse().unwrap(), buf[i + 4..].to_vec())
 }
 fn get(s: &Srv, p: &str) -> (u16, String) { raw(s, &format!("GET {} HTTP/1.1\r\nHost: {}\r\n\r\n", p, s.addr)) }
+fn getb(s: &Srv, p: &str) -> (u16, Vec<u8>) { rawb(s, &format!("GET {} HTTP/1.1\r\nHost: {}\r\n\r\n", p, s.addr)) }
 fn post(s: &Srv, p: &str, body: &str) -> (u16, J) {
     let (c, b) = raw(s, &format!("POST {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}", p, s.addr, body.len(), body));
     (c, json::parse(&b).unwrap_or_else(|e| panic!("{} {}", e, b)))
@@ -189,4 +206,71 @@ fn photos_with_coin_fuse() {
     assert!((g("w") - 60.0).abs() < 1.5 && (g("h") - 40.0).abs() < 1.5 && (g("t") - 15.0).abs() < 1.5, "{}", body.dump());
     assert!(r.get("turns").unwrap().get("front").is_some());
     assert_eq!(post(&s, "/api/part/fuse", &format!(r#"{{"views":[{}]}}"#, v("top", &ta, ""))).0, 400);
+}
+
+#[test]
+fn views_and_part_source_survive_restart() {
+    let ep = "http://127.0.0.1:9/v1/chat/completions";
+    let mut s = start("sess", ep);
+    let (w, h) = (320, 240);
+    let mut rgb = vec![];
+    for y in 0..h { for x in 0..w {
+        let body = (30..150).contains(&x) && (60..140).contains(&y);
+        let coin = ((x as f64 - 240.0).powi(2) + (y as f64 - 120.0).powi(2)) < 625.0;
+        rgb.extend(if body { [60, 90, 160] } else if coin { [120, 120, 120] } else { [230, 230, 225] });
+    } }
+    let (c, cut) = post(&s, "/api/part/cut", &format!(r#"{{"w":{},"h":{},"mode":"plain","views":true,"rgb":"{}"}}"#, w, h, b64(&rgb)));
+    assert_eq!(c, 200, "{}", cut.dump());
+    let id = st(&cut, "id").to_string();
+    let (c, look) = post(&s, "/api/part/look", &format!(r#"{{"id":"{}"}}"#, id));
+    assert_eq!(c, 200, "{}", look.dump());
+    let (c, png) = getb(&s, &format!("/api/part/shot.png?id={}", id));
+    assert_eq!(c, 200);
+    assert!(png.starts_with(b"\x89PNG"));
+    let state = format!(r#"{{"op":"save","state":{{"mm":25,"faces":{{"top":{{"id":"{}"}}}}}}}}"#, id);
+    assert_eq!(post(&s, "/api/part/views", &state).0, 200);
+    bounce(&mut s, ep);
+    let (c, look2) = post(&s, "/api/part/look", &format!(r#"{{"id":"{}"}}"#, id));
+    assert_eq!(c, 200, "重启后六面照片还应能识别：{}", look2.dump());
+    assert_eq!(look2.get("shapes").unwrap().dump(), look.get("shapes").unwrap().dump());
+    let (c, loaded) = post(&s, "/api/part/views", r#"{"op":"load"}"#);
+    assert_eq!(c, 200, "{}", loaded.dump());
+    assert_eq!(st(loaded.get("state").unwrap().get("faces").unwrap().get("top").unwrap(), "id"), id);
+    let (c, png2) = getb(&s, &format!("/api/part/shot.png?id={}", id));
+    assert_eq!((c, png2.starts_with(b"\x89PNG")), (200, true));
+
+    let (c, pcut) = post(&s, "/api/part/cut", &format!(r#"{{"w":{},"h":{},"mode":"plain","rgb":"{}"}}"#, w, h, b64(&rgb)));
+    assert_eq!(c, 200);
+    assert_eq!(post(&s, "/api/part/src", &format!(r#"{{"id":"{}"}}"#, st(&pcut, "id"))).0, 200);
+    let (c, src) = getb(&s, "/api/part/src.png");
+    assert_eq!(c, 200);
+    assert!(src.starts_with(b"\x89PNG"));
+    bounce(&mut s, ep);
+    let (c, src2) = getb(&s, "/api/part/src.png");
+    assert_eq!(c, 200, "重启后零件原图还应在");
+    assert_eq!(src2, src);
+    assert_eq!(post(&s, "/api/part/views", r#"{"op":"clear"}"#).0, 200);
+    let (_, loaded) = post(&s, "/api/part/views", r#"{"op":"load"}"#);
+    assert!(loaded.get("state").map(|x| *x == J::Null || x.get("faces").and_then(|f| f.obj()).map(|o| o.is_empty()).unwrap_or(true)).unwrap_or(true));
+}
+
+#[test]
+fn part_template_can_be_renamed_and_deleted() {
+    let s = start("tpl", "http://127.0.0.1:9/v1/chat/completions");
+    let info = json::parse(&get(&s, "/api/part/info").1).unwrap();
+    let p = arr(&info, "examples")[0].get("part").unwrap().clone();
+    let (_, q) = post(&s, "/api/part/confirm", &req(&p, ""));
+    let p = q.get("part").unwrap().clone();
+    assert_eq!(post(&s, "/api/part/save", &req(&p, r#","name":"我的板""#)).0, 200);
+    assert_eq!(post(&s, "/api/part/rename", r#"{"name":"我的板","to":"../x"}"#).0, 400);
+    let (c, r) = post(&s, "/api/part/rename", r#"{"name":"我的板","to":"车间板"}"#);
+    assert_eq!(c, 200, "{}", r.dump());
+    let info = json::parse(&get(&s, "/api/part/info").1).unwrap();
+    assert_eq!(arr(&info, "templates").len(), 1);
+    assert_eq!(st(&arr(&info, "templates")[0], "name"), "车间板");
+    assert!(!s.dir.join("parts/templates/我的板.json").exists() && s.dir.join("parts/templates/车间板.json").exists());
+    assert_eq!(post(&s, "/api/part/drop", r#"{"name":"车间板"}"#).0, 200);
+    let info = json::parse(&get(&s, "/api/part/info").1).unwrap();
+    assert_eq!(arr(&info, "templates").len(), 0);
+    assert_eq!(post(&s, "/api/part/drop", r#"{"name":"车间板"}"#).0, 404);
 }

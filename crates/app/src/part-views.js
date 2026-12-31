@@ -7,7 +7,31 @@ const VHINT = {front:'正对你定下的前面', back:'绕到零件背后正对�
 const VEDGE = {front:['上', '右', '底', '左'], back:['上', '左', '底', '右'], left:['上', '前', '底', '后'], right:['上', '后', '底', '前'], top:['后', '右', '前', '左'], bottom:['后', '左', '前', '右']};
 const VAX = {top:2, bottom:2, front:1, back:1, left:0, right:0};
 const VH = {look:'点一下黄圈（通孔）或紫圈（盲孔）可以去掉或恢复。', coin:'点在硬币中间，程序会找出它的边。', ring:'从硬币一边拖到对面一边，画出它的直径。', part:'点一下要当成零件的物体。'};
-let VS = {}, vCur = null, vTool = 'look', vTarget = null, vDrag = null, vQueue = Promise.resolve();
+let VS = {}, vCur = null, vTool = 'look', vTarget = null, vDrag = null, vQueue = Promise.resolve(), vSaveT = 0;
+function vState() {
+  const faces = {};
+  for (const [k, v] of Object.entries(VS)) if (v.id) faces[k] = {id:v.id, name:v.name, w:v.w, h:v.h, sens:v.sens, mode:v.mode, pin:v.pin, off:[...v.off], turn:v.turn, auto:v.auto, coin:v.coin, coins:v.coins, sh:v.sh, marks:v.marks, held:!!v.held};
+  return {mm:vMm(), kind:$('vKind').value, marks:$('vMarks').checked, faces};
+}
+function vSaveSoon() { clearTimeout(vSaveT); vSaveT = setTimeout(() => api('views', {op:'save', state:vState()}).catch(() => {}), 200); }
+async function canvasOf(id) {
+  const r = await fetch('/api/part/shot.png?id=' + encodeURIComponent(id)); if (!r.ok) throw new Error('照片已过期，请重新选择');
+  const im = await createImageBitmap(await r.blob()), c = document.createElement('canvas');
+  c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); im.close(); return c;
+}
+async function vRestore() {
+  try {
+    const r = await api('views', {op:'load'}); const st = r.state; if (!st || !st.faces) return;
+    if (st.mm) $('vMm').value = st.mm; if (st.kind) $('vKind').value = st.kind; if (st.marks === false) $('vMarks').checked = false;
+    for (const [k, f] of Object.entries(st.faces)) {
+      try {
+        const img = await canvasOf(f.id);
+        VS[k] = {name:f.name || k, busy:false, off:new Set(f.off || []), turn:f.turn || null, auto:f.auto || null, sens:f.sens ?? 0.6, mode:f.mode || 'auto', pin:f.pin || {}, id:f.id, img, w:img.width, h:img.height, sh:f.sh, marks:f.marks || [], coin:f.coin, coins:f.coins || [], held:!!f.held};
+        if (!VS[k].sh) await vLook(VS[k]);
+      } catch (e) { delete VS[k]; }
+    }
+  } catch {}
+}
 const vc = $('vc'), vg = vc.getContext('2d');
 const vMsg = (t, bad) => { $('vMsg').hidden = !t; $('vMsg').textContent = t || ''; $('vMsg').classList.toggle('err', !!bad); };
 const vName = v => Object.keys(VS).find(k => VS[k] === v);
@@ -129,6 +153,7 @@ function vPaint(quiet) {
     vDrop(e, k); return e;
   }));
   if (!quiet) vCheck();
+  vSaveSoon();
 }
 $('vMove').append(...Object.entries(VIEWS).map(([k, t]) => h('option', {value:k}, t)));
 $('vMove').onchange = e => { const a = vName(vCur), b = e.target.value, o = VS[b]; VS[b] = vCur; if (o) VS[a] = o; else delete VS[a]; for (const v of [vCur, o]) if (v) v.turn = v.auto = null; vPaint(); };
@@ -145,7 +170,7 @@ $('vSens').onchange = e => { vCur.sens = +e.target.value; vAgain(vCur); };
 $('vCut').onclick = () => { vCur.mode = vCur.mode === 'auto' ? 'plain' : 'auto'; delete vCur.pin.pick; if (!vCur.held) vCur.pin = {}; vAgain(vCur, {}, true); };
 $('vSwap').onclick = () => vChoose(vName(vCur));
 $('vDel').onclick = () => { delete VS[vName(vCur)]; vCur = null; vMsg(''); vPaint(); };
-$('vReset').onclick = () => { VS = {}; vCur = null; vMsg(''); vPaint(); };
+$('vReset').onclick = () => { VS = {}; vCur = null; vMsg(''); api('views', {op:'clear'}).catch(() => {}); vPaint(); };
 $('vRef').onchange = () => { if ($('vRef').value) $('vMm').value = $('vRef').value; else $('vMm').focus(); vPaint(); };
 $('vMm').onchange = () => { $('vRef').value = [...$('vRef').options].some(o => o.value === $('vMm').value) ? $('vMm').value : ''; vPaint(); };
 $('vKind').onchange = $('vMarks').onchange = () => vPaint();
@@ -188,3 +213,4 @@ function sheet() {
   return c.toDataURL('image/jpeg', .85);
 }
 if (STANDALONE) { document.body.classList.add('views'); document.title = '六面照片建模 · InkForge'; document.querySelector('h1').textContent = '六面建模'; $('dViews').addEventListener('close', () => { if (!P) openViews(); }); $('bNew').textContent = '照片'; $('bNew').onclick = () => { dropPend(); openViews(); }; }
+async function bootViews() { await vRestore(); openViews(); }

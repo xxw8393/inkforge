@@ -23,6 +23,55 @@ fn part(req: &J) -> Result<&J, (u16, String)> { req.get("part").filter(|p| p.obj
 struct Shot { w: usize, h: usize, rgba: Vec<u8>, mask: Vec<u8>, /** 多视图用：(是否智能抠图, 背景分割) */ multi: Option<(bool, Vec<u8>)> }
 static SHOTS: Mutex<Vec<(String, Arc<Shot>)>> = Mutex::new(vec![]);
 static BUSY: Mutex<()> = Mutex::new(());
+static OUT: Mutex<String> = Mutex::new(String::new());
+pub fn bind_out(out: &str) { *OUT.lock().unwrap_or_else(|e| e.into_inner()) = out.into(); }
+fn out_dir() -> String { OUT.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+fn sess() -> PathBuf { PathBuf::from(out_dir()).join("session") }
+fn ok_id(id: &str) -> bool { !id.is_empty() && id.len() < 80 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') }
+fn shot_png(sh: &Shot) -> Vec<u8> {
+    let mut r = Raster::new(sh.w, sh.h);
+    for y in 0..sh.h { for x in 0..sh.w { let i = (y * sh.w + x) * 4; r.px[y * sh.w + x] = [sh.rgba[i], sh.rgba[i + 1], sh.rgba[i + 2]]; } }
+    render::png::encode_rgb(&r)
+}
+fn dump_shot(id: &str, s: &Shot) {
+    let dir = sess().join("shots");
+    let _ = std::fs::create_dir_all(&dir);
+    let mut b = b"IFSH".to_vec();
+    b.extend(&(s.w as u32).to_le_bytes());
+    b.extend(&(s.h as u32).to_le_bytes());
+    match &s.multi {
+        Some((smart, _)) => { b.push(1); b.push(*smart as u8); }
+        None => { b.push(0); b.push(0); }
+    }
+    b.extend(&(s.mask.len() as u32).to_le_bytes());
+    b.extend(&s.rgba);
+    b.extend(&s.mask);
+    if let Some((_, bg)) = &s.multi { b.extend(bg); }
+    let _ = std::fs::write(dir.join(id), b);
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        files.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+        while files.len() > 40 { let _ = std::fs::remove_file(files.remove(0)); }
+    }
+}
+fn load_shot(id: &str) -> Option<Shot> {
+    if !ok_id(id) { return None; }
+    let b = std::fs::read(sess().join("shots").join(id)).ok()?;
+    if b.len() < 18 || &b[..4] != b"IFSH" { return None; }
+    let w = u32::from_le_bytes(b[4..8].try_into().ok()?) as usize;
+    let h = u32::from_le_bytes(b[8..12].try_into().ok()?) as usize;
+    if w < 16 || h < 16 || w > 1600 || h > 1600 { return None; }
+    let n = w * h;
+    let multi = b[12] == 1;
+    let smart = b[13] == 1;
+    let mask_n = u32::from_le_bytes(b[14..18].try_into().ok()?) as usize;
+    let mut i = 18;
+    let take = |i: &mut usize, n: usize, b: &[u8]| { let s = b.get(*i..*i + n)?.to_vec(); *i += n; Some(s) };
+    let rgba = take(&mut i, n * 4, &b)?;
+    let mask = take(&mut i, mask_n, &b)?;
+    let multi = if multi { Some((smart, take(&mut i, n, &b)?)) } else { None };
+    Some(Shot { w, h, rgba, mask, multi })
+}
 
 fn tpl_dir(out: &str) -> PathBuf { PathBuf::from(out).join("parts").join("templates") }
 fn templates(out: &str) -> Vec<J> {
@@ -76,11 +125,84 @@ fn keep(s: Shot) -> String {
     static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let mut v = SHOTS.lock().unwrap_or_else(|e| e.into_inner());
     let id = format!("{:x}-{}", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    dump_shot(&id, &s);
     v.push((id.clone(), Arc::new(s)));
-    if v.len() > 10 { v.remove(0); }
+    if v.len() > 16 { v.remove(0); }
     id
 }
-fn shot(req: &J) -> Result<Arc<Shot>, (u16, String)> { SHOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|e| e.0 == txt(req, "id")).map(|e| e.1.clone()).ok_or((410, "照片已过期，请重新选择".to_string())) }
+fn shot(req: &J) -> Result<Arc<Shot>, (u16, String)> {
+    let id = txt(req, "id");
+    let mut v = SHOTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = v.iter().find(|e| e.0 == id).map(|e| e.1.clone()) { return Ok(s); }
+    let loaded = load_shot(id).ok_or((410, "照片已过期，请重新选择".to_string()))?;
+    let s = Arc::new(loaded);
+    v.push((id.to_string(), s.clone()));
+    if v.len() > 16 { v.remove(0); }
+    Ok(s)
+}
+pub fn shot_png_of(id: &str) -> Result<Vec<u8>, (u16, String)> {
+    let sh = shot(&obj(vec![("id", s(id))]))?;
+    Ok(shot_png(&sh))
+}
+fn save_src(req: &J) -> R {
+    let png = if !txt(req, "id").is_empty() { shot_png(&*shot(req)?) }
+        else {
+            let side = |k| num(req, k).filter(|v| (16.0..=1600.0).contains(v)).map(|v| v as usize).ok_or(bad("图片边长须在 16 到 1600 像素之间"));
+            let (w, h) = (side("w")?, side("h")?);
+            let rgb = decode(txt(req, "rgb"), w * h * 3)?;
+            let mut r = Raster::new(w, h);
+            for y in 0..h { for x in 0..w { let i = (y * w + x) * 3; r.px[y * w + x] = [rgb[i], rgb[i + 1], rgb[i + 2]]; } }
+            render::png::encode_rgb(&r)
+        };
+    let dir = sess();
+    std::fs::create_dir_all(&dir).map_err(|e| (500, e.to_string()))?;
+    std::fs::write(dir.join("src.png"), png).map_err(|e| (500, e.to_string()))?;
+    Ok(obj(vec![("ok", J::Bool(true))]))
+}
+pub fn src_png() -> Result<Vec<u8>, (u16, String)> {
+    std::fs::read(sess().join("src.png")).map_err(|_| (404, "没有可叠加的原图".into()))
+}
+fn views_state(req: &J) -> R {
+    let dir = sess();
+    let file = dir.join("views.json");
+    match txt(req, "op") {
+        "save" => {
+            let st = req.get("state").filter(|x| x.obj().is_some()).ok_or(bad("缺会话状态"))?;
+            std::fs::create_dir_all(&dir).map_err(|e| (500, e.to_string()))?;
+            std::fs::write(&file, st.dump()).map_err(|e| (500, e.to_string()))?;
+            Ok(obj(vec![("ok", J::Bool(true))]))
+        }
+        "load" => {
+            let state = std::fs::read_to_string(&file).ok().and_then(|t| json::parse(&t).ok()).unwrap_or(J::Null);
+            Ok(obj(vec![("state", state)]))
+        }
+        "clear" => { let _ = std::fs::remove_file(&file); Ok(obj(vec![("ok", J::Bool(true))])) }
+        _ => Err(bad("op 应是 save、load 或 clear")),
+    }
+}
+fn name_ok(nm: &str) -> bool { !nm.is_empty() && nm.chars().count() <= 30 && nm.chars().all(|c| c.is_alphanumeric() || " _-".contains(c)) }
+fn rename_tpl(out: &str, req: &J) -> R {
+    let (a, b) = (txt(req, "name"), txt(req, "to"));
+    if !name_ok(a) || !name_ok(b) { return Err(bad("模板名只能用文字、数字、空格、- 和 _，最多 30 个字")); }
+    let dir = tpl_dir(out);
+    let src = dir.join(format!("{}.json", a));
+    let dst = dir.join(format!("{}.json", b));
+    if !src.is_file() { return Err((404, format!("没有模板「{}」", a))); }
+    if dst.exists() && a != b { return Err((409, format!("已有模板「{}」", b))); }
+    let mut p = json::parse(&std::fs::read_to_string(&src).map_err(|e| (500, e.to_string()))?).map_err(|e| bad(e))?;
+    set(&mut p, "name", s(b));
+    std::fs::write(&dst, p.dump()).map_err(|e| (500, e.to_string()))?;
+    if src != dst { let _ = std::fs::remove_file(&src); }
+    Ok(obj(vec![("templates", J::Arr(templates(out)))]))
+}
+fn drop_tpl(out: &str, req: &J) -> R {
+    let nm = txt(req, "name");
+    if !name_ok(nm) { return Err(bad("模板名不合法")); }
+    let f = tpl_dir(out).join(format!("{}.json", nm));
+    if !f.is_file() { return Err((404, format!("没有模板「{}」", nm))); }
+    std::fs::remove_file(f).map_err(|e| (500, e.to_string()))?;
+    Ok(obj(vec![("templates", J::Arr(templates(out)))]))
+}
 
 fn disc(d: &vw::Disc) -> J { J::Arr(vec![n(d.c.0), n(d.c.1), n(d.d)]) }
 /// 多视图里的一张：找出参照物和零件
@@ -223,7 +345,7 @@ const EDIT: &str = "任务：严格只执行用户这句话要求的修改，不
 
 fn ask(p: &CurlProvider, user: &str, img: Option<&str>, multi: bool) -> Result<(J, bool), String> {
     let parse = |t: String| json::parse(&t).ok().filter(|j| j.obj().is_some()).ok_or_else(|| "模型的回答不是有效的 JSON".to_string());
-    let why = |e: ProviderError| match e { ProviderError::Unavailable => "模型服务没有启动".to_string(), ProviderError::Timeout => "模型没有及时响应".into(), ProviderError::BadOutput(_) => "模型服务返回了错误".into() };
+    let why = |e: ProviderError| match e { ProviderError::Unavailable => "模型服务没有启动".to_string(), ProviderError::Timeout => "模型没有及时响应".into(), ProviderError::Cancelled => "已取消".into(), ProviderError::BadOutput(_) => "模型服务返回了错误".into() };
     if img.is_some() {
         match p.ask_json(SYS, &format!("{}\n{}", user, if multi { "附图是同一零件各面的照片拼图，每格标了所在的面（已摆正）。尺寸由硬币参照量得，尽量保持；可按照片判断盲孔深浅和是不是螺纹孔。" } else { "附图是原始照片或草图，红色编号对应特征。" }), img) {
             Ok(t) => if let Ok(j) = parse(t) { return Ok((j, true)); },
@@ -367,10 +489,12 @@ fn save(out: &str, req: &J) -> R {
     Ok(obj(vec![("templates", J::Arr(templates(out)))]))
 }
 
-pub fn known(path: &str) -> bool { matches!(path.strip_prefix("/api/part/"), Some("cut" | "look" | "fuse" | "trace" | "recognize" | "build" | "apply" | "scale" | "confirm" | "assist" | "export" | "save")) }
+pub fn known(path: &str) -> bool { matches!(path.strip_prefix("/api/part/"), Some("cut" | "look" | "fuse" | "trace" | "recognize" | "build" | "apply" | "scale" | "confirm" | "assist" | "export" | "save" | "views" | "src" | "rename" | "drop")) }
 pub fn route(path: &str, out: &str, req: &J) -> Option<R> {
+    bind_out(out);
     let go = || -> R { Ok(match path.strip_prefix("/api/part/").unwrap_or("") {
         "cut" => cut(req)?, "look" => look(req)?, "fuse" => fuse(req)?, "trace" => trace(req)?, "recognize" => recognize(req)?, "build" => build(req)?, "assist" => assist(req)?, "export" => export(out, req)?, "save" => save(out, req)?,
+        "views" => views_state(req)?, "src" => save_src(req)?, "rename" => rename_tpl(out, req)?, "drop" => drop_tpl(out, req)?,
         "apply" => { let who = match txt(req, "who") { w @ ("tidy" | "model" | "default" | "edit" | "rule") => if w == "default" { "rule" } else { w }, _ => "user" };
             let (q, done, dropped) = ops::apply(part(req)?, arr(req, "ops"), who); obj(vec![("part", q), ("done", J::Num(done.len() as f64)), ("dropped", strs(&dropped))]) }
         "scale" => { let g = |k| num(req, k).filter(|v| *v > 0.0).ok_or(bad("请填写大于 0 的长度")); one(ops::rescale(part(req)?, g("to")? / g("from")?).map_err(bad)?) }

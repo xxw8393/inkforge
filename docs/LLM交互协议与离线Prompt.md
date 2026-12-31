@@ -262,3 +262,9 @@ MCP 工具：`inkforge_prompt`（参数 `kind`: `"manifest" | "plan" | "critique
 > **日期**：2026-12-29 · **锚定**：`inkforge` `main` / `505e0b205f6e`（dirty） · **真源**：`LLM_Context.md`、`crates/app/src/part.rs`
 
 二维绘制协议仍以 `inkforge-ir-v2` 为准。零件补全提示词不在本协议里，真源是 `part.rs`。其他模型建立项目上下文时先读仓库根目录 `LLM_Context.md`，接口细节仍以本文 §18–§19 和代码为准。
+
+### 19.3 追加：网页补齐接口
+
+> **日期**：2026-12-31 · **锚定**：`inkforge` `main` / `0de8ecf`（dirty） · **真源**：`crates/app/src/{studio.rs,part.rs,photo.rs}`
+
+画布：`POST /api/refine/cancel`；`GET /api/refine.png?dir=` 返回该次生成的 `refined.png`。素材：`POST /api/photo/rename{name,to}`、`POST /api/photo/drop{name}`，内置模板返回 403。零件：`POST /api/part/views{op:save|load|clear,state?}`、`POST /api/part/src{id}|{w,h,rgb}`、`GET /api/part/shot.png?id=`、`GET /api/part/src.png`、`POST /api/part/rename{name,to}`、`POST /api/part/drop{name}`。提示词不变。
